@@ -1,0 +1,141 @@
+@page "/overview"
+@implements IDisposable
+@inject BoardState Board
+@inject NavigationManager Nav
+
+<PageTitle>Overview · HomeStudio</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>Overview</h1>
+        <p class="muted">@DateTime.Now.ToString("dddd d MMMM", Culture) · @Board.Projects.Count projects</p>
+    </div>
+    <div class="head-actions">
+        <button class="btn btn-accent" @onclick="NewCard">+ New card <kbd>N</kbd></button>
+    </div>
+</header>
+
+@if (!Board.Loaded)
+{
+    <p class="muted">Loading…</p>
+}
+else
+{
+    <div class="tiles">
+        @foreach (var project in Board.Projects)
+        {
+            var stats = Stats(project.Id);
+            <button class="tile" @onclick="() => OpenProject(project.Id)">
+                <span class="tile-name"><span class="dot" style="background:@project.Colour"></span>@project.Name</span>
+                <span class="tile-count">@stats.Open <span class="muted">open cards</span></span>
+                <span class="tile-meta">
+                    @stats.Doing doing ·
+                    <span class="@(stats.Overdue > 0 ? "overdue" : "")">@stats.Overdue overdue</span> ·
+                    @stats.DoneThisWeek done this week
+                </span>
+                <span class="bar"><span style="width:@stats.Percent%; background:@project.Colour"></span></span>
+            </button>
+        }
+    </div>
+
+    <div class="overview-grid">
+        <section class="box">
+            <div class="box-head"><h2>Due this week</h2><span class="muted">Overdue included</span></div>
+            @if (DueThisWeek.Count == 0)
+            {
+                <p class="muted">Nothing due before Sunday.</p>
+            }
+            @foreach (var card in DueThisWeek)
+            {
+                var project = Board.ProjectOf(card);
+                <button class="row" @onclick="() => OpenCard(card.Id)">
+                    <span class="dot" style="background:@(project?.Colour ?? "var(--text-muted)")"></span>
+                    <span class="row-title">@card.Title</span>
+                    <span class="muted row-project">@project?.Name</span>
+                    <span class="row-due @(card.DueDate < Dates.Today ? "overdue" : "")">@Dates.Friendly(card.DueDate!.Value)</span>
+                </button>
+            }
+        </section>
+
+        <section class="box">
+            <div class="box-head"><h2>Stuck in Doing</h2><span class="muted">over @BoardRules.StuckDays days</span></div>
+            @if (Stuck.Count == 0)
+            {
+                <p class="muted">Nothing stuck.</p>
+            }
+            @foreach (var card in Stuck)
+            {
+                var project = Board.ProjectOf(card);
+                <button class="card" @onclick="() => OpenCard(card.Id)">
+                    <span class="card-title">@card.Title</span>
+                    <span class="card-meta">
+                        <span>@if (project != null) {<span class="dot" style="background:@project.Colour"></span>@project.Name}</span>
+                        <span class="overdue">@DaysIn(card) days</span>
+                    </span>
+                </button>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.InvariantCulture;
+
+    private record ProjectStats(int Open, int Doing, int Overdue, int DoneThisWeek, int Percent);
+
+    // Weeks start on Monday.
+    private static DateOnly WeekStart => Dates.Today.AddDays(-(((int)Dates.Today.DayOfWeek + 6) % 7));
+    private static DateOnly WeekEnd => WeekStart.AddDays(6);
+
+    private IEnumerable<CardDto> Open => Board.Cards.Where(c => c.Column != BoardColumn.Done);
+
+    private List<CardDto> DueThisWeek => Open
+        .Where(c => c.DueDate != null && c.DueDate <= WeekEnd)
+        .OrderBy(c => c.DueDate)
+        .ToList();
+
+    private List<CardDto> Stuck => Board.Cards
+        .Where(c => c.Column == BoardColumn.Doing && DaysIn(c) > BoardRules.StuckDays)
+        .OrderByDescending(DaysIn)
+        .ToList();
+
+    private static int DaysIn(CardDto card) => (int)(DateTime.UtcNow - card.MovedAt).TotalDays;
+
+    private ProjectStats Stats(Guid projectId)
+    {
+        var open = Open.Where(c => c.ProjectId == projectId).ToList();
+        var weekStartUtc = WeekStart.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local).ToUniversalTime();
+        var done = Board.Cards.Count(c => c.ProjectId == projectId && c.Column == BoardColumn.Done && c.DoneAt >= weekStartUtc);
+        var total = open.Count + done;
+        return new ProjectStats(
+            open.Count,
+            open.Count(c => c.Column == BoardColumn.Doing),
+            open.Count(c => c.DueDate < Dates.Today),
+            done,
+            total == 0 ? 0 : done * 100 / total);
+    }
+
+    protected override void OnInitialized() => Board.Changed += OnChanged;
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private void OpenProject(Guid projectId)
+    {
+        Board.SetFilter(projectId);
+        Nav.NavigateTo("");
+    }
+
+    private void OpenCard(Guid cardId)
+    {
+        Board.PendingOpen = cardId;
+        Nav.NavigateTo("");
+    }
+
+    private void NewCard()
+    {
+        Board.PendingAdd = true;
+        Nav.NavigateTo("");
+    }
+
+    public void Dispose() => Board.Changed -= OnChanged;
+}

@@ -127,5 +127,5 @@ public class CardsController(AppDbContext db) : ControllerBase
     }
 
     private static CardDto ToDto(Card c) =>
-        new(c.Id, c.Space, c.ProjectId, c.Column, c.Title, c.Notes, c.DueDate, c.Position, c.DoneAt);
+        new(c.Id, c.Space, c.ProjectId, c.Column, c.Title, c.Notes, c.DueDate, c.Position, c.MovedAt, c.DoneAt);
 }

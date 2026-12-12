@@ -25,6 +25,7 @@ public record CardDto(
     string? Notes,
     DateOnly? DueDate,
     decimal Position,
+    DateTime MovedAt,
     DateTime? DoneAt);
 
 /// <summary>Quick add: Text may hold #project and !due tokens. Today is the caller's local date.</summary>
@@ -43,6 +44,9 @@ public static class BoardRules
 
     /// <summary>Done cards drop off the board this many days after they were finished.</summary>
     public const int DoneArchiveDays = 14;
+
+    /// <summary>A card in Doing for longer than this shows as stuck on the overview.</summary>
+    public const int StuckDays = 5;
 
     public static string Label(this BoardColumn column) => column switch
     {

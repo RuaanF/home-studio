@@ -131,6 +131,17 @@ else
     {
         Board.Changed += OnChanged;
         Board.Key += OnKey;
+
+        if (Board.PendingAdd)
+        {
+            Board.PendingAdd = false;
+            OpenAdd(BoardColumn.ThisWeek);
+        }
+        if (Board.PendingOpen is { } open)
+        {
+            Board.PendingOpen = null;
+            _open = open;
+        }
     }
 
     private void OnChanged() => InvokeAsync(StateHasChanged);

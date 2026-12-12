@@ -19,6 +19,10 @@ public class BoardState(HttpClient http, IJSRuntime js)
 
     public event Action? Changed;
 
+    /// <summary>Set by other pages before they send you to the board: open the add box, or open a card.</summary>
+    public bool PendingAdd { get; set; }
+    public Guid? PendingOpen { get; set; }
+
     /// <summary>Keyboard shortcuts the board listens to (n, Escape).</summary>
     public event Action<string>? Key;
 
@@ -41,8 +45,6 @@ public class BoardState(HttpClient http, IJSRuntime js)
         await js.InvokeVoidAsync("localStorage.setItem", SpaceKey, space.ToString());
         await LoadAsync();
     }
-
-    public Task ToggleSpaceAsync() => SetSpaceAsync(Space == Space.Personal ? Space.Work : Space.Personal);
 
     public void SetFilter(Guid? projectId)
     {
@@ -110,7 +112,8 @@ public class BoardState(HttpClient http, IJSRuntime js)
 
         // Show the move straight away, then save it.
         var doneAt = column == BoardColumn.Done ? (card.Column == BoardColumn.Done ? card.DoneAt : DateTime.UtcNow) : null;
-        Replace(card with { Column = column, Position = position, DoneAt = doneAt });
+        var movedAt = card.Column == column ? card.MovedAt : DateTime.UtcNow;
+        Replace(card with { Column = column, Position = position, MovedAt = movedAt, DoneAt = doneAt });
         Changed?.Invoke();
 
         var ok = await Run(async () =>

@@ -16,11 +16,15 @@ else
             <div class="brand"><span class="brand-mark"></span>HomeStudio</div>
 
             <div class="space-toggle" title="Switch with W">
-                <button class="@(Board.Space == Space.Personal ? "on" : "")" @onclick="() => Board.SetSpaceAsync(Space.Personal)">Personal</button>
-                <button class="@(Board.Space == Space.Work ? "on" : "")" @onclick="() => Board.SetSpaceAsync(Space.Work)">Work</button>
+                <button class="@(Board.Space == Space.Personal ? "on" : "")" @onclick="() => SwitchTo(Space.Personal)">Personal</button>
+                <button class="@(Board.Space == Space.Work ? "on" : "")" @onclick="() => SwitchTo(Space.Work)">Work</button>
             </div>
 
             <nav class="nav">
+                @if (Board.Space == Space.Work)
+                {
+                    <NavLink class="nav-item" href="overview"><span class="nav-icon"></span>Overview</NavLink>
+                }
                 <NavLink class="nav-item" href="" Match="NavLinkMatch.All"><span class="nav-icon"></span>Board</NavLink>
             </nav>
 
@@ -108,11 +112,30 @@ else
         if (Auth.Status != AuthStatus.SignedIn) return;
         if (key == "w")
         {
-            await Board.ToggleSpaceAsync();
+            await SwitchTo(Board.Space == Space.Personal ? Space.Work : Space.Personal);
+        }
+        else if (key == "n" && !OnBoard)
+        {
+            // New card from any page: go to the board with the add box open.
+            Board.PendingAdd = true;
+            Nav.NavigateTo("");
         }
         else
         {
             Board.RaiseKey(key);
+        }
+    }
+
+    private string CurrentPath => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0];
+    private bool OnBoard => CurrentPath.Length == 0;
+
+    // The overview is a Work page, so Personal goes back to the board.
+    private async Task SwitchTo(Space space)
+    {
+        await Board.SetSpaceAsync(space);
+        if (space == Space.Personal && CurrentPath == "overview")
+        {
+            Nav.NavigateTo("");
         }
     }
 
