@@ -11,11 +11,13 @@ public class AuthController : ControllerBase
 {
  private readonly AppDbContext _db;
  private readonly ILogger<AuthController> _logger;
+ private readonly IConfiguration _config;
 
- public AuthController(AppDbContext db, ILogger<AuthController> logger)
+ public AuthController(AppDbContext db, ILogger<AuthController> logger, IConfiguration config)
  {
      _db = db;
      _logger = logger;
+     _config = config;
  }
 
  [HttpGet("me")]
@@ -23,10 +25,22 @@ public class AuthController : ControllerBase
  public async Task<IActionResult> Me()
     {
         var uid = User.FindFirst("user_id")?.Value;
-        if (uid == null)
+        
+	if (uid == null)
         {
             return Unauthorized();
         }
+	
+	var email = User.FindFirst("email")?.Value;
+	var verified = User.FindFirst("email.verified")?.Value == "true";
+	var allowed = _config.GetSection("AllowedEmails").Get<string[]>() ?? [];
+
+	if (!verified || email == null || !allowed.Contains(email,StringComparer.OrdinalIgnoreCase))
+	{
+	    _logger.LogWarning("Denied Login for {Email}", email);
+	    return StatusCode(403);
+	}
+
         var user = await _db.Users.FirstOrDefaultAsync(u => u.GoogleId == uid);
         if (user == null)
         {
