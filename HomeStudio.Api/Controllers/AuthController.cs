@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using HomeStudio.Api.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -31,8 +32,10 @@ public class AuthController : ControllerBase
             return Unauthorized();
         }
 	
-	var email = User.FindFirst("email")?.Value;
-	var verified = User.FindFirst("email.verified")?.Value == "true";
+	// JwtBearer maps "email" to ClaimTypes.Email by default, so check both names.
+	var email = User.FindFirst("email")?.Value ?? User.FindFirst(ClaimTypes.Email)?.Value;
+	// Firebase sends this claim as "email_verified".
+	var verified = User.FindFirst("email_verified")?.Value == "true";
 	var allowed = _config.GetSection("AllowedEmails").Get<string[]>() ?? [];
 
 	if (!verified || email == null || !allowed.Contains(email,StringComparer.OrdinalIgnoreCase))
