@@ -14,6 +14,14 @@ public class BoardState(HttpClient http, IJSRuntime js)
     public List<CardDto> Cards { get; private set; } = [];
     public Guid? ProjectFilter { get; private set; }
     public string Search { get; private set; } = "";
+
+    /// <summary>Everyone who can sign in, for assigning Family cards.</summary>
+    public List<MemberDto> Members { get; private set; } = [];
+    public Guid? MeId => Members.FirstOrDefault(m => m.IsMe)?.Id;
+
+    /// <summary>Hide Family cards that are for someone else.</summary>
+    public bool OnlyMine { get; private set; }
+    public bool HasShared => Projects.Any(p => p.Shared);
     public bool Loaded { get; private set; }
     public string? Error { get; private set; }
 
@@ -52,6 +60,14 @@ public class BoardState(HttpClient http, IJSRuntime js)
         Changed?.Invoke();
     }
 
+    public void SetOnlyMine(bool on)
+    {
+        OnlyMine = on;
+        Changed?.Invoke();
+    }
+
+    public MemberDto? AssigneeOf(CardDto card) => Members.FirstOrDefault(m => m.Id == card.AssigneeId);
+
     public void SetSearch(string text)
     {
         Search = text;
@@ -65,12 +81,17 @@ public class BoardState(HttpClient http, IJSRuntime js)
             // Projects first: the first call adds the starting projects.
             Projects = await http.GetFromJsonAsync<List<ProjectDto>>($"api/projects?space={Space}") ?? [];
             Cards = await http.GetFromJsonAsync<List<CardDto>>($"api/cards?space={Space}") ?? [];
+            if (Members.Count == 0)
+            {
+                Members = await http.GetFromJsonAsync<List<MemberDto>>("api/family/members") ?? [];
+            }
             Loaded = true;
         });
     }
 
     public IEnumerable<CardDto> Visible => Cards
         .Where(c => ProjectFilter == null || c.ProjectId == ProjectFilter)
+        .Where(c => !OnlyMine || MeId == null || c.IsFor(MeId.Value))
         .Where(c => Search.Length == 0
             || c.Title.Contains(Search, StringComparison.OrdinalIgnoreCase)
             || (c.Notes?.Contains(Search, StringComparison.OrdinalIgnoreCase) ?? false));

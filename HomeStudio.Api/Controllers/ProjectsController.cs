@@ -25,15 +25,18 @@ public class ProjectsController(AppDbContext db, ILogger<ProjectsController> log
         // First visit: give the user the starting projects for both spaces.
         if (!await db.Projects.AnyAsync(p => p.UserId == userId))
         {
-            db.Projects.AddRange(DefaultProjects.For(userId.Value));
+            var firstUser = await Family.IsFirstUserAsync(db, userId.Value);
+            var sharedExists = await db.Projects.AnyAsync(p => p.Shared && p.ArchivedAt == null);
+            db.Projects.AddRange(DefaultProjects.For(userId.Value, firstUser, sharedExists));
             await db.SaveChangesAsync();
             logger.LogInformation("Added starting projects for user {UserId}", userId);
         }
+        await Family.EnsureSharedProjectAsync(db, userId.Value, logger);
 
-        return await db.Projects
-            .Where(p => p.UserId == userId && p.Space == space && p.ArchivedAt == null)
+        return await db.VisibleProjects(userId.Value)
+            .Where(p => p.Space == space)
             .OrderBy(p => p.Position)
-            .Select(p => new ProjectDto(p.Id, p.Space, p.Name, p.Colour, p.Position))
+            .Select(p => new ProjectDto(p.Id, p.Space, p.Name, p.Colour, p.Position, p.Shared))
             .ToListAsync();
     }
 
@@ -59,10 +62,10 @@ public class ProjectsController(AppDbContext db, ILogger<ProjectsController> log
         db.Projects.Add(project);
         await db.SaveChangesAsync();
 
-        return new ProjectDto(project.Id, project.Space, project.Name, project.Colour, project.Position);
+        return new ProjectDto(project.Id, project.Space, project.Name, project.Colour, project.Position, project.Shared);
     }
 
-    /// <summary>Archives the project. Its cards stay, still linked to it.</summary>
+    /// <summary>Archives the project. Its cards stay, still linked to it. Only its owner can archive it.</summary>
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Archive(Guid id)
     {

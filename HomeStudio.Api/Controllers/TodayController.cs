@@ -16,6 +16,7 @@ public class TodayController(AppDbContext db) : ControllerBase
 {
     /// <summary>
     /// Cards in Doing, and open cards due on or before today, from both spaces.
+    /// Family cards count when they are assigned to you, or unassigned and yours.
     /// The client sends its own date, since the server runs in UTC.
     /// </summary>
     [HttpGet("focus")]
@@ -24,9 +25,11 @@ public class TodayController(AppDbContext db) : ControllerBase
         var userId = await User.GetUserIdAsync(db);
         if (userId == null) return Forbid();
 
-        var cards = await db.Cards
-            .Where(c => c.UserId == userId && c.Column != BoardColumn.Done)
+        var me = userId.Value;
+        var cards = await db.VisibleCards(me)
+            .Where(c => c.Column != BoardColumn.Done)
             .Where(c => c.Column == BoardColumn.Doing || (c.DueDate != null && c.DueDate <= today))
+            .Where(c => c.AssigneeId == me || (c.AssigneeId == null && c.UserId == me))
             .ToListAsync();
 
         var doing = cards.Where(c => c.Column == BoardColumn.Doing)
@@ -37,8 +40,8 @@ public class TodayController(AppDbContext db) : ControllerBase
             .Select(CardsController.ToDto).ToList();
 
         var projects = await db.Projects
-            .Where(p => p.UserId == userId)
-            .Select(p => new ProjectDto(p.Id, p.Space, p.Name, p.Colour, p.Position))
+            .Where(p => p.UserId == userId || p.Shared)
+            .Select(p => new ProjectDto(p.Id, p.Space, p.Name, p.Colour, p.Position, p.Shared))
             .ToListAsync();
 
         return new TodayFocus(doing, due, projects);

@@ -31,6 +31,20 @@
         </label>
     </div>
 
+    @if (Projects.Any(p => p.Id == ProjectId && p.Shared))
+    {
+        <label class="field">
+            <span>For</span>
+            <select @bind="_assigneeId">
+                <option value="">Anyone</option>
+                @foreach (var member in Board.Members)
+                {
+                    <option value="@member.Id">@(member.IsMe ? $"{member.Name} (me)" : member.Name)</option>
+                }
+            </select>
+        </label>
+    }
+
     <label class="field">
         <span>Notes</span>
         <textarea rows="10" placeholder="Anything worth remembering" @bind="_notes" @bind:event="oninput"></textarea>
@@ -59,12 +73,15 @@
     private string? _notes;
     private DateOnly? _due;
     private string _projectId = "";
+    private string _assigneeId = "";
     private bool _confirmDelete;
 
     private Guid? ProjectId => Guid.TryParse(_projectId, out var id) ? id : null;
+    private Guid? AssigneeId => Guid.TryParse(_assigneeId, out var id) && Projects.Any(p => p.Id == ProjectId && p.Shared) ? id : null;
 
     private bool Dirty =>
-        _title.Trim() != Card.Title || (_notes ?? "") != (Card.Notes ?? "") || _due != Card.DueDate || ProjectId != Card.ProjectId;
+        _title.Trim() != Card.Title || (_notes ?? "") != (Card.Notes ?? "") || _due != Card.DueDate || ProjectId != Card.ProjectId
+        || AssigneeId != Card.AssigneeId;
 
     protected override void OnParametersSet()
     {
@@ -75,6 +92,7 @@
         _notes = Card.Notes;
         _due = Card.DueDate;
         _projectId = Card.ProjectId?.ToString() ?? "";
+        _assigneeId = Card.AssigneeId?.ToString() ?? "";
         _confirmDelete = false;
     }
 
@@ -91,7 +109,7 @@
     private async Task Save()
     {
         if (string.IsNullOrWhiteSpace(_title)) return;
-        await Board.SaveAsync(Card.Id, new UpdateCardRequest(_title.Trim(), _notes, _due, ProjectId));
+        await Board.SaveAsync(Card.Id, new UpdateCardRequest(_title.Trim(), _notes, _due, ProjectId, AssigneeId));
     }
 
     private async Task TitleKey(KeyboardEventArgs e)

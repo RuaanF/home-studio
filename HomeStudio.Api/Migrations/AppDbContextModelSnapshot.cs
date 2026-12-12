@@ -28,6 +28,9 @@ namespace HomeStudio.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AssigneeId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Column")
                         .HasColumnType("integer");
 
@@ -64,6 +67,8 @@ namespace HomeStudio.Api.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AssigneeId");
 
                     b.HasIndex("ProjectId");
 
@@ -108,6 +113,9 @@ namespace HomeStudio.Api.Migrations
 
                     b.Property<int>("Position")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("Shared")
+                        .HasColumnType("boolean");
 
                     b.Property<int>("Space")
                         .HasColumnType("integer");
@@ -196,6 +204,11 @@ namespace HomeStudio.Api.Migrations
 
             modelBuilder.Entity("HomeStudio.Api.Data.Entities.Card", b =>
                 {
+                    b.HasOne("HomeStudio.Api.Data.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("AssigneeId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("HomeStudio.Api.Data.Entities.Project", "Project")
                         .WithMany()
                         .HasForeignKey("ProjectId")

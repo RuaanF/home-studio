@@ -31,6 +31,7 @@ public class AppDbContext : DbContext
             e.HasOne<User>().WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
             // Archiving a project keeps its cards; deleting one leaves them without a project.
             e.HasOne(c => c.Project).WithMany().HasForeignKey(c => c.ProjectId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<User>().WithMany().HasForeignKey(c => c.AssigneeId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(c => new { c.UserId, c.Space, c.Column });
         });
 

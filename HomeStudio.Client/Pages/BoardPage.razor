@@ -28,6 +28,11 @@
             <span class="dot" style="background:@project.Colour"></span>@project.Name
         </button>
     }
+    @if (Board.HasShared && Board.Members.Count > 1)
+    {
+        <button class="chip chip-mine @(Board.OnlyMine ? "on" : "")" title="Hide Family cards that are for someone else"
+                @onclick="() => Board.SetOnlyMine(!Board.OnlyMine)">Only mine</button>
+    }
 </div>
 
 @if (Board.Error != null)
@@ -94,6 +99,10 @@ else
                             else
                             {
                                 <span></span>
+                            }
+                            @if (Board.AssigneeOf(card) is { } assignee)
+                            {
+                                <span class="assignee" title="For @assignee.Name">@assignee.Name[0]</span>
                             }
                             @if (card.Column == BoardColumn.Done)
                             {
