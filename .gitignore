@@ -21,3 +21,5 @@ Thumbs.db
 **/wwwroot/lib/jquery/
 
 *firebase-adminsdk*.json
+# Local-only settings (DB password, allowed emails)
+HomeStudio.Api/appsettings.Development.json
