@@ -1,16 +1,176 @@
-﻿@inherits LayoutComponentBase
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject AuthService Auth
+@inject BoardState Board
+@inject IJSRuntime JS
+@inject NavigationManager Nav
 
-    <main>
-        <div class="top-row px-4">
-            <a href="login">Sign in</a>
-        </div>
+@if (Auth.Status != AuthStatus.SignedIn)
+{
+    <SignIn />
+}
+else
+{
+    <div class="app @(Board.Space == Space.Work ? "space-work" : "space-personal")">
+        <aside class="sidebar">
+            <div class="brand"><span class="brand-mark"></span>HomeStudio</div>
 
-        <article class="content px-4">
+            <div class="space-toggle" title="Switch with W">
+                <button class="@(Board.Space == Space.Personal ? "on" : "")" @onclick="() => SwitchTo(Space.Personal)">Personal</button>
+                <button class="@(Board.Space == Space.Work ? "on" : "")" @onclick="() => SwitchTo(Space.Work)">Work</button>
+            </div>
+
+            <nav class="nav">
+                <NavLink class="nav-item" href="today"><span class="nav-icon"></span>Today</NavLink>
+                @if (Board.Space == Space.Work)
+                {
+                    <NavLink class="nav-item" href="overview"><span class="nav-icon"></span>Overview</NavLink>
+                }
+                <NavLink class="nav-item" href="" Match="NavLinkMatch.All"><span class="nav-icon"></span>Board</NavLink>
+                <NavLink class="nav-item" href="wiki"><span class="nav-icon"></span>Wiki</NavLink>
+            </nav>
+
+            <div class="nav-heading">Projects</div>
+            <nav class="nav">
+                @foreach (var project in Board.Projects)
+                {
+                    <button class="nav-item @(Board.ProjectFilter == project.Id ? "active" : "")" @onclick="() => FilterTo(project.Id)">
+                        <span class="nav-icon" style="background:@project.Colour"></span>@project.Name
+                    </button>
+                }
+                @if (_addingProject)
+                {
+                    <input id="hs-new-project" class="nav-input" placeholder="Project name" @bind="_newProject" @bind:event="oninput"
+                           @onkeydown="ProjectKey" @onblur="() => _addingProject = false" />
+                }
+                else
+                {
+                    <button class="nav-item nav-add" @onclick="StartProject">+ Add project</button>
+                }
+            </nav>
+
+            <div class="sidebar-foot">
+                <span class="avatar">@Initial</span>
+                <span class="who">@Auth.Name</span>
+                <button class="link" @onclick="Auth.SignOutAsync">Sign out</button>
+            </div>
+        </aside>
+
+        <main class="main">
             @Body
-        </article>
-    </main>
-</div>
+        </main>
+    </div>
+}
+
+@code {
+    private DotNetObjectReference<MainLayout>? _ref;
+    private bool _boardStarted;
+    private bool _addingProject;
+    private string _newProject = "";
+    private bool _focusProject;
+
+    private string Initial => string.IsNullOrEmpty(Auth.Name) ? "?" : Auth.Name[..1].ToUpperInvariant();
+
+    protected override async Task OnInitializedAsync()
+    {
+        Auth.Changed += OnAuthChanged;
+        Board.Changed += OnChanged;
+        await Auth.InitAsync();
+    }
+
+    private async void OnAuthChanged()
+    {
+        if (Auth.Status == AuthStatus.SignedIn && !_boardStarted)
+        {
+            _boardStarted = true;
+            await Board.InitAsync();
+        }
+        else if (Auth.Status != AuthStatus.SignedIn)
+        {
+            _boardStarted = false;
+        }
+        StateHasChanged();
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _ref = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("hs.keys", _ref);
+        }
+        if (_focusProject)
+        {
+            _focusProject = false;
+            await JS.InvokeVoidAsync("hs.focus", "hs-new-project");
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnKey(string key)
+    {
+        if (Auth.Status != AuthStatus.SignedIn) return;
+        if (key == "w")
+        {
+            await SwitchTo(Board.Space == Space.Personal ? Space.Work : Space.Personal);
+        }
+        else if (key == "n" && !OnBoard)
+        {
+            // New card from any page: go to the board with the add box open.
+            Board.PendingAdd = true;
+            Nav.NavigateTo("");
+        }
+        else
+        {
+            Board.RaiseKey(key);
+        }
+    }
+
+    private string CurrentPath => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0];
+    private bool OnBoard => CurrentPath.Length == 0;
+
+    // The overview is a Work page, so Personal goes back to the board.
+    private async Task SwitchTo(Space space)
+    {
+        await Board.SetSpaceAsync(space);
+        if (space == Space.Personal && CurrentPath == "overview")
+        {
+            Nav.NavigateTo("");
+        }
+    }
+
+    private void FilterTo(Guid projectId)
+    {
+        Board.SetFilter(Board.ProjectFilter == projectId ? null : projectId);
+        Nav.NavigateTo("");
+    }
+
+    private void StartProject()
+    {
+        _addingProject = true;
+        _newProject = "";
+        _focusProject = true;
+    }
+
+    private async Task ProjectKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await Board.AddProjectAsync(_newProject);
+            _addingProject = false;
+        }
+        else if (e.Key == "Escape")
+        {
+            _addingProject = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        Auth.Changed -= OnAuthChanged;
+        Board.Changed -= OnChanged;
+        _ref?.Dispose();
+    }
+}

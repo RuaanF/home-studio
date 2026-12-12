@@ -1,0 +1,211 @@
+@page "/"
+@implements IDisposable
+@inject BoardState Board
+@inject IJSRuntime JS
+
+<PageTitle>Board · HomeStudio</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>Board</h1>
+        <p class="muted">@Board.Space · @Board.Visible.Count() cards</p>
+    </div>
+    <div class="head-actions">
+        <label class="search">
+            <input id="hs-search" placeholder="Search cards" value="@Board.Search"
+                   @oninput="e => Board.SetSearch(e.Value?.ToString() ?? string.Empty)" />
+            <kbd>/</kbd>
+        </label>
+        <button class="btn btn-accent" @onclick="() => OpenAdd(BoardColumn.ThisWeek)">+ New card <kbd>N</kbd></button>
+    </div>
+</header>
+
+<div class="chips">
+    <button class="chip @(Board.ProjectFilter == null ? "on" : "")" @onclick="() => Board.SetFilter(null)">All</button>
+    @foreach (var project in Board.Projects)
+    {
+        <button class="chip @(Board.ProjectFilter == project.Id ? "on" : "")" @onclick="() => Board.SetFilter(project.Id)">
+            <span class="dot" style="background:@project.Colour"></span>@project.Name
+        </button>
+    }
+</div>
+
+@if (Board.Error != null)
+{
+    <div class="error-bar">@Board.Error <button class="link" @onclick="Board.ClearError">Dismiss</button></div>
+}
+
+@if (!Board.Loaded)
+{
+    <p class="muted">Loading…</p>
+}
+else
+{
+    <div class="board">
+        @foreach (var column in Enum.GetValues<BoardColumn>())
+        {
+            var cards = Board.InColumn(column).ToList();
+            <section class="column @(_overColumn == column && _dragging != null ? "drop" : "")"
+                     @ondragover:preventDefault
+                     @ondragenter="() => _overColumn = column"
+                     @ondrop="() => Drop(column, null)">
+                <div class="column-head">
+                    <span>@column.Label()</span>
+                    @if (column == BoardColumn.Doing)
+                    {
+                        <span class="count @(cards.Count > BoardRules.DoingLimit ? "over" : "")"
+                              title="Try to keep @BoardRules.DoingLimit or fewer cards in Doing">@cards.Count / @BoardRules.DoingLimit</span>
+                    }
+                    else
+                    {
+                        <span class="count">@cards.Count</span>
+                    }
+                </div>
+
+                @if (_addColumn == column)
+                {
+                    <input id="hs-add-@column" class="add-input" placeholder="Card title  #project !fri"
+                           @bind="_addText" @bind:event="oninput" @onkeydown="e => AddKey(e, column)" @onblur="CloseAdd" />
+                }
+                else
+                {
+                    <button class="add-row" @onclick="() => OpenAdd(column)">
+                        <span>+ Add a card</span><span class="hint">#project !fri</span>
+                    </button>
+                }
+
+                @foreach (var card in cards)
+                {
+                    var project = Board.ProjectOf(card);
+                    <article class="card @(card.Column == BoardColumn.Done ? "done" : "") @(_dragging == card.Id ? "dragging" : "")"
+                             draggable="true"
+                             @ondragstart="() => _dragging = card.Id"
+                             @ondragend="() => { _dragging = null; _overColumn = null; }"
+                             @ondragover:preventDefault
+                             @ondrop="() => Drop(column, card.Id)"
+                             @ondrop:stopPropagation
+                             @onclick="() => _open = card.Id">
+                        <div class="card-title">@card.Title</div>
+                        <div class="card-meta">
+                            @if (project != null)
+                            {
+                                <span><span class="dot" style="background:@project.Colour"></span>@project.Name</span>
+                            }
+                            else
+                            {
+                                <span></span>
+                            }
+                            @if (card.Column == BoardColumn.Done)
+                            {
+                                <span>Done</span>
+                            }
+                            else if (card.DueDate is { } due)
+                            {
+                                <span class="@(due < Dates.Today ? "overdue" : "")">@Dates.Friendly(due)</span>
+                            }
+                        </div>
+                    </article>
+                }
+            </section>
+        }
+    </div>
+}
+
+@if (OpenCard is { } openCard)
+{
+    <CardPanel @ref="_panel" Card="openCard" Projects="Board.Projects" OnClose="() => _open = null" />
+}
+
+@code {
+    private Guid? _dragging;
+    private BoardColumn? _overColumn;
+    private BoardColumn? _addColumn;
+    private string _addText = "";
+    private bool _focusAdd;
+    private Guid? _open;
+    private CardPanel? _panel;
+
+    private CardDto? OpenCard => _open == null ? null : Board.Cards.FirstOrDefault(c => c.Id == _open);
+
+    protected override void OnInitialized()
+    {
+        Board.Changed += OnChanged;
+        Board.Key += OnKey;
+
+        if (Board.PendingAdd)
+        {
+            Board.PendingAdd = false;
+            OpenAdd(BoardColumn.ThisWeek);
+        }
+        if (Board.PendingOpen is { } open)
+        {
+            Board.PendingOpen = null;
+            _open = open;
+        }
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private void OnKey(string key) => InvokeAsync(async () =>
+    {
+        if (key == "n" && _open == null)
+        {
+            OpenAdd(BoardColumn.ThisWeek);
+        }
+        else if (key == "Escape")
+        {
+            if (_open != null && _panel != null) await _panel.CloseAsync();
+            else CloseAdd();
+        }
+        StateHasChanged();
+    });
+
+    private void OpenAdd(BoardColumn column)
+    {
+        _addColumn = column;
+        _addText = "";
+        _focusAdd = true;
+    }
+
+    private void CloseAdd()
+    {
+        _addColumn = null;
+        _addText = "";
+    }
+
+    private async Task AddKey(KeyboardEventArgs e, BoardColumn column)
+    {
+        if (e.Key != "Enter") return;
+        // Keep the box open so several cards can go in one after another.
+        if (await Board.AddCardAsync(column, _addText))
+        {
+            _addText = "";
+        }
+    }
+
+    private async Task Drop(BoardColumn column, Guid? beforeCardId)
+    {
+        var id = _dragging;
+        _dragging = null;
+        _overColumn = null;
+        if (id != null)
+        {
+            await Board.MoveAsync(id.Value, column, beforeCardId);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusAdd && _addColumn != null)
+        {
+            _focusAdd = false;
+            await JS.InvokeVoidAsync("hs.focus", $"hs-add-{_addColumn}");
+        }
+    }
+
+    public void Dispose()
+    {
+        Board.Changed -= OnChanged;
+        Board.Key -= OnKey;
+    }
+}
