@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject BoardState Board
 @inject NavigationManager Nav
+@inject HttpClient Http
 
 <PageTitle>Overview · HomeStudio</PageTitle>
 
@@ -57,6 +58,7 @@ else
             }
         </section>
 
+        <div class="stack">
         <section class="box">
             <div class="box-head"><h2>Stuck in Doing</h2><span class="muted">over @BoardRules.StuckDays days</span></div>
             @if (Stuck.Count == 0)
@@ -75,6 +77,19 @@ else
                 </button>
             }
         </section>
+
+        <section class="box">
+        <div class="box-head"><h2>Recently edited wiki</h2><a class="muted" href="wiki">Open wiki</a></div>
+        @foreach (var node in _recent)
+        {
+            var parent = _wiki.FirstOrDefault(p => p.Id == node.ParentId);
+            <a class="wiki-recent" href="wiki/@node.Id">
+                <span><span class="row-title">@node.Title</span><span class="muted small">@parent?.Title</span></span>
+                <span class="muted small">@Dates.Friendly(DateOnly.FromDateTime(node.UpdatedAt.ToLocalTime()))</span>
+            </a>
+        }
+        </section>
+        </div>
     </div>
 }
 
@@ -115,9 +130,36 @@ else
             total == 0 ? 0 : done * 100 / total);
     }
 
-    protected override void OnInitialized() => Board.Changed += OnChanged;
+    private List<HomeStudio.Shared.Wiki.WikiPageSummary> _wiki = [];
+    private List<HomeStudio.Shared.Wiki.WikiPageSummary> _recent = [];
+    private Space? _wikiSpace;
 
-    private void OnChanged() => InvokeAsync(StateHasChanged);
+    protected override async Task OnInitializedAsync()
+    {
+        Board.Changed += OnChanged;
+        await LoadWiki();
+    }
+
+    private async void OnChanged()
+    {
+        await LoadWiki();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadWiki()
+    {
+        if (!Board.Loaded || _wikiSpace == Board.Space) return;
+        _wikiSpace = Board.Space;
+        try
+        {
+            _wiki = await Http.GetFromJsonAsync<List<HomeStudio.Shared.Wiki.WikiPageSummary>>($"api/wiki?space={Board.Space}") ?? [];
+            _recent = _wiki.OrderByDescending(p => p.UpdatedAt).Take(4).ToList();
+        }
+        catch (HttpRequestException)
+        {
+            // The rest of the overview still works without the wiki box.
+        }
+    }
 
     private void OpenProject(Guid projectId)
     {

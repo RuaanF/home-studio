@@ -72,6 +72,21 @@ namespace HomeStudio.Api.Migrations
                     b.ToTable("Cards");
                 });
 
+            modelBuilder.Entity("HomeStudio.Api.Data.Entities.CardWikiLink", b =>
+                {
+                    b.Property<Guid>("CardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("WikiPageId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("CardId", "WikiPageId");
+
+                    b.HasIndex("WikiPageId");
+
+                    b.ToTable("CardWikiLinks");
+                });
+
             modelBuilder.Entity("HomeStudio.Api.Data.Entities.Project", b =>
                 {
                     b.Property<Guid>("Id")
@@ -136,6 +151,49 @@ namespace HomeStudio.Api.Migrations
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("HomeStudio.Api.Data.Entities.WikiPage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Space")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Template")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParentId");
+
+                    b.HasIndex("UserId", "Space");
+
+                    b.ToTable("WikiPages");
+                });
+
             modelBuilder.Entity("HomeStudio.Api.Data.Entities.Card", b =>
                 {
                     b.HasOne("HomeStudio.Api.Data.Entities.Project", "Project")
@@ -152,8 +210,37 @@ namespace HomeStudio.Api.Migrations
                     b.Navigation("Project");
                 });
 
+            modelBuilder.Entity("HomeStudio.Api.Data.Entities.CardWikiLink", b =>
+                {
+                    b.HasOne("HomeStudio.Api.Data.Entities.Card", null)
+                        .WithMany()
+                        .HasForeignKey("CardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("HomeStudio.Api.Data.Entities.WikiPage", null)
+                        .WithMany()
+                        .HasForeignKey("WikiPageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("HomeStudio.Api.Data.Entities.Project", b =>
                 {
+                    b.HasOne("HomeStudio.Api.Data.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HomeStudio.Api.Data.Entities.WikiPage", b =>
+                {
+                    b.HasOne("HomeStudio.Api.Data.Entities.WikiPage", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("HomeStudio.Api.Data.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
