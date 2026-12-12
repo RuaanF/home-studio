@@ -126,6 +126,6 @@ public class CardsController(AppDbContext db) : ControllerBase
         return deleted == 0 ? NotFound() : NoContent();
     }
 
-    private static CardDto ToDto(Card c) =>
+    internal static CardDto ToDto(Card c) =>
         new(c.Id, c.Space, c.ProjectId, c.Column, c.Title, c.Notes, c.DueDate, c.Position, c.MovedAt, c.DoneAt);
 }

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using HomeStudio.Api.Auth;
 using HomeStudio.Api.Data;
+using HomeStudio.Api.Today;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
@@ -61,6 +62,12 @@ builder.Services.AddAuthorization(options =>
         .RequireAuthenticatedUser()
         .RequireAssertion(ctx => AllowedUser.IsAllowed(ctx.User, builder.Configuration)));
 });
+
+// Today page: weather and fixtures from free public sources, cached in memory.
+builder.Services.AddMemoryCache();
+builder.Services.Configure<TodayOptions>(builder.Configuration.GetSection("Today"));
+builder.Services.AddHttpClient<WeatherService>(c => c.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddHttpClient<FixturesService>(c => c.Timeout = TimeSpan.FromSeconds(10));
 
 var app = builder.Build();
 
