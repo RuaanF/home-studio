@@ -12,9 +12,10 @@ public class User
 
 public enum Role
 {
-    Admin,
-    User,
-    Service
+    // User is 0 so a user created without a role is never an admin.
+    User = 0,
+    Admin = 1,
+    Service = 2
 }
 
 
