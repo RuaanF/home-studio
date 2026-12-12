@@ -35,6 +35,12 @@ Railway sets `PORT`; the API listens on it.
 
 Open the Hosting address, go to **Login** and sign in with Google. The first sign-in with an allowed, verified email creates your user, and the page shows "Logged in!". Any other account gets a 403.
 
+## Logs
+
+- Locally the API writes one readable line per entry; on Railway it writes one JSON line per entry, which the service's **Logs** tab can filter (for example `@level:error`).
+- Every request gets one line with its method, path, status and time taken (`/health` is left out). Unhandled errors are logged with their stack trace, and the error response carries a `traceId` to search for.
+- To see more for a while, set `Logging__LogLevel__Default` = `Debug` in the API service's **Variables**, and remove it afterwards.
+
 ## Notes
 
 - CORS currently allows any origin. Once the front end's address is fixed, narrow it to that address in `Program.cs`.
