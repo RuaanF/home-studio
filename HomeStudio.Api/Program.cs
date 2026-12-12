@@ -3,6 +3,7 @@ using HomeStudio.Api.Auth;
 using HomeStudio.Api.Data;
 using HomeStudio.Api.Today;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpLogging;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
@@ -15,6 +16,41 @@ if (!string.IsNullOrEmpty(port))
 {
     builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 }
+
+// Logs: one readable line per entry locally, one JSON line per entry when
+// hosted, so Railway's log view can filter on level and fields.
+builder.Logging.ClearProviders();
+if (builder.Environment.IsDevelopment())
+{
+    builder.Logging.AddSimpleConsole(o =>
+    {
+        o.SingleLine = true;
+        o.TimestampFormat = "HH:mm:ss ";
+    });
+}
+else
+{
+    builder.Logging.AddJsonConsole(o =>
+    {
+        o.UseUtcTimestamp = true;
+        o.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
+    });
+}
+
+// One log line per request: method, path, status and how long it took.
+builder.Services.AddHttpLogging(o =>
+{
+    o.LoggingFields = HttpLoggingFields.RequestMethod
+        | HttpLoggingFields.RequestPath
+        | HttpLoggingFields.ResponseStatusCode
+        | HttpLoggingFields.Duration;
+    o.CombineLogs = true;
+});
+
+// Unhandled errors are logged with their stack trace and returned as a
+// problem+json body that carries the trace id, so a failed call can be
+// matched to its log line.
+builder.Services.AddProblemDetails();
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
@@ -75,9 +111,21 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    db.Database.Migrate();
+    try
+    {
+        var pending = db.Database.GetPendingMigrations().ToList();
+        db.Database.Migrate();
+        app.Logger.LogInformation("Database ready, {Count} migration(s) applied", pending.Count);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogCritical(ex, "Database migration failed at startup");
+        throw;
+    }
 }
 
+app.UseExceptionHandler();
+app.UseHttpLogging();
 app.UseForwardedHeaders();
 app.UseCors("AllowAll");
 // Configure the HTTP request pipeline.
@@ -91,8 +139,10 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
-app.MapHealthChecks("/health");
+// Health checks run often, so keep them out of the request log.
+app.MapHealthChecks("/health").WithHttpLogging(HttpLoggingFields.None);
 
+app.Logger.LogInformation("HomeStudio API starting in {Environment}", app.Environment.EnvironmentName);
 app.Run();
 
 // Uses ConnectionStrings:DefaultConnection if set; otherwise turns a
