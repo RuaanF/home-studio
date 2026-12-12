@@ -21,8 +21,8 @@ public class WikiController(AppDbContext db, ILogger<WikiController> logger) : C
         var userId = await User.GetUserIdAsync(db);
         if (userId == null) return Forbid();
 
-        // First visit: add the starting Work wiki.
-        if (!await db.WikiPages.AnyAsync(p => p.UserId == userId))
+        // First visit: add the starting Work wiki. Family members who join later start with an empty wiki.
+        if (!await db.WikiPages.AnyAsync(p => p.UserId == userId) && await Family.IsFirstUserAsync(db, userId.Value))
         {
             db.WikiPages.AddRange(DefaultWiki.For(userId.Value));
             await db.SaveChangesAsync();

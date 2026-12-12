@@ -11,4 +11,7 @@ public class Project
     public required string Colour { get; set; }
     public int Position { get; set; }
     public DateTime? ArchivedAt { get; set; }
+
+    /// <summary>Seen and edited by everyone who can sign in (the Family project).</summary>
+    public bool Shared { get; set; }
 }

@@ -8,16 +8,19 @@ namespace HomeStudio.Shared.Board;
 /// #word picks the project whose name (spaces removed) starts with word.
 /// !word sets the due date: today, tomorrow, a weekday (mon or monday),
 /// a day and month (25/12) or an ISO date (2027-01-08).
+/// @word assigns the card to the family member whose first name starts with word.
 /// Tokens that don't match anything stay in the title.
 /// </summary>
 public static partial class QuickAdd
 {
-    public record Result(string Title, Guid? ProjectId, DateOnly? DueDate);
+    public record Result(string Title, Guid? ProjectId, DateOnly? DueDate, Guid? AssigneeId = null);
 
-    public static Result Parse(string text, IEnumerable<ProjectDto> projects, DateOnly today)
+    public static Result Parse(string text, IEnumerable<ProjectDto> projects, DateOnly today, IEnumerable<MemberDto>? members = null)
     {
         Guid? projectId = null;
         DateOnly? due = null;
+        Guid? assigneeId = null;
+        var memberList = members?.ToList() ?? [];
         var kept = new List<string>();
         var projectList = projects.ToList();
 
@@ -43,10 +46,24 @@ public static partial class QuickAdd
                 }
             }
 
+            if (assigneeId == null && word.Length > 1 && word[0] == '@')
+            {
+                var key = word[1..].ToLowerInvariant();
+                var member = key == "me"
+                    ? memberList.FirstOrDefault(m => m.IsMe)
+                    : memberList.FirstOrDefault(m => m.Name.ToLowerInvariant() == key)
+                      ?? memberList.FirstOrDefault(m => m.Name.ToLowerInvariant().StartsWith(key));
+                if (member != null)
+                {
+                    assigneeId = member.Id;
+                    continue;
+                }
+            }
+
             kept.Add(word);
         }
 
-        return new Result(string.Join(' ', kept), projectId, due);
+        return new Result(string.Join(' ', kept), projectId, due, assigneeId);
     }
 
     private static ProjectDto? MatchProject(string token, List<ProjectDto> projects)

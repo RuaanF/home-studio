@@ -14,7 +14,11 @@ public enum BoardColumn
     Done = 3
 }
 
-public record ProjectDto(Guid Id, Space Space, string Name, string Colour, int Position);
+/// <summary>Shared projects (the Family project) are seen by everyone who can sign in.</summary>
+public record ProjectDto(Guid Id, Space Space, string Name, string Colour, int Position, bool Shared = false);
+
+/// <summary>Someone who can sign in to HomeStudio. Name is their first name.</summary>
+public record MemberDto(Guid Id, string Name, bool IsMe);
 
 public record CardDto(
     Guid Id,
@@ -26,12 +30,19 @@ public record CardDto(
     DateOnly? DueDate,
     decimal Position,
     DateTime MovedAt,
-    DateTime? DoneAt);
+    DateTime? DoneAt,
+    Guid? OwnerId = null,
+    Guid? AssigneeId = null)
+{
+    /// <summary>Assigned to this person, or unassigned and made by them.</summary>
+    public bool IsFor(Guid userId) => AssigneeId == userId || (AssigneeId == null && OwnerId == userId);
+}
 
 /// <summary>Quick add: Text may hold #project and !due tokens. Today is the caller's local date.</summary>
 public record CreateCardRequest(Space Space, BoardColumn Column, string Text, DateOnly Today);
 
-public record UpdateCardRequest(string Title, string? Notes, DateOnly? DueDate, Guid? ProjectId);
+/// <summary>AssigneeId only sticks on cards in a shared project.</summary>
+public record UpdateCardRequest(string Title, string? Notes, DateOnly? DueDate, Guid? ProjectId, Guid? AssigneeId = null);
 
 public record MoveCardRequest(BoardColumn Column, decimal Position);
 

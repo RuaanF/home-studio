@@ -17,4 +17,7 @@ public class Card
     public DateTime CreatedAt { get; set; }
     public DateTime MovedAt { get; set; }
     public DateTime? DoneAt { get; set; }
+
+    /// <summary>Who a family card is for. Only used on cards in a shared project.</summary>
+    public Guid? AssigneeId { get; set; }
 }

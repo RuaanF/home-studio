@@ -36,6 +36,10 @@ else
                 {
                     <button class="nav-item @(Board.ProjectFilter == project.Id ? "active" : "")" @onclick="() => FilterTo(project.Id)">
                         <span class="nav-icon" style="background:@project.Colour"></span>@project.Name
+                        @if (project.Shared)
+                        {
+                            <span class="shared-tag" title="Shared with your family">shared</span>
+                        }
                     </button>
                 }
                 @if (_addingProject)

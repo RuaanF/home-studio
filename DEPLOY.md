@@ -9,6 +9,8 @@ The API and its Postgres database run on Railway. The Blazor front end runs on F
 3. In the API service's **Variables**, add a reference to the database's URL and the emails allowed to sign in:
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`
    - `AllowedEmails__0` = the first allowed Google email (add `AllowedEmails__1` and so on for more)
+     Everyone on this list is family: they share the Family project and nothing else. The first
+     person to sign in gets the business projects and wiki; people who join later start without them.
 
    The API turns that `postgres://` URL into a connection string itself. (Setting `ConnectionStrings__DefaultConnection` instead also works and takes priority.)
 4. Under **Settings > Networking**, generate a public domain for the API.
