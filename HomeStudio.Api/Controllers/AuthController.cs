@@ -55,7 +55,7 @@ public class AuthController : ControllerBase
                 GoogleId = uid,
                 Email = email,
                 Username = User.FindFirst("name")?.Value ?? User.FindFirst(ClaimTypes.Name)?.Value ?? email,
-                Role = Role.User, // the enum's default value is Admin, so set it explicitly
+                Role = Role.User,
                 CreatedAt = DateTime.UtcNow
             };
             _db.Users.Add(user);
