@@ -17,7 +17,6 @@ public static class DefaultProjects
         (Space.Work, "Heimdall", "#F59E0B"),
         (Space.Work, "Kronos TMS", "#818CF8"),
         (Space.Work, "HomeStudio", "#2DD4BF"),
-        (Space.Work, "Day job", "#94A3B8"),
     ];
 
     public static IEnumerable<Project> For(Guid userId) =>
