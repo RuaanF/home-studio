@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using HomeStudio.Api.Data;
+using HomeStudio.Api.Data.Entities;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authorization;
@@ -47,7 +48,19 @@ public class AuthController : ControllerBase
         var user = await _db.Users.FirstOrDefaultAsync(u => u.GoogleId == uid);
         if (user == null)
         {
-            return Unauthorized();
+            // First sign-in for an allowed account: create the user from the token.
+            user = new User
+            {
+                Id = Guid.NewGuid(),
+                GoogleId = uid,
+                Email = email,
+                Username = User.FindFirst("name")?.Value ?? User.FindFirst(ClaimTypes.Name)?.Value ?? email,
+                Role = Role.User, // the enum's default value is Admin, so set it explicitly
+                CreatedAt = DateTime.UtcNow
+            };
+            _db.Users.Add(user);
+            await _db.SaveChangesAsync();
+            _logger.LogInformation("Created user {UserId} on first sign-in", user.Id);
         }
         return Ok(user);      
     }
