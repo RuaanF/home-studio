@@ -5,9 +5,11 @@ WORKDIR /src
 # Restore first so package downloads are cached between builds.
 COPY global.json nuget.config ./
 COPY HomeStudio.Api/HomeStudio.Api.csproj HomeStudio.Api/
+COPY HomeStudio.Shared/HomeStudio.Shared.csproj HomeStudio.Shared/
 RUN dotnet restore HomeStudio.Api/HomeStudio.Api.csproj
 
 COPY HomeStudio.Api/ HomeStudio.Api/
+COPY HomeStudio.Shared/ HomeStudio.Shared/
 RUN dotnet publish HomeStudio.Api/HomeStudio.Api.csproj -c Release -o /app/publish --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime

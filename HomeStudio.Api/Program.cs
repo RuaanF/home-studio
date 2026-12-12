@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using HomeStudio.Api.Auth;
 using HomeStudio.Api.Data;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -52,6 +53,13 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         ValidAudience = firebaseProjectId,
         ValidateLifetime = true
     };
+});
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(AllowedUser.Policy, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireAssertion(ctx => AllowedUser.IsAllowed(ctx.User, builder.Configuration)));
 });
 
 var app = builder.Build();
