@@ -1,0 +1,135 @@
+@inject BoardState Board
+
+<div class="panel-backdrop" @onclick="CloseAsync"></div>
+<aside class="panel">
+    <div class="panel-head">
+        <select class="field-inline" value="@Card.Column" @onchange="ChangeColumn">
+            @foreach (var column in Enum.GetValues<BoardColumn>())
+            {
+                <option value="@column">@column.Label()</option>
+            }
+        </select>
+        <button class="link" @onclick="CloseAsync">Close</button>
+    </div>
+
+    <input class="panel-title" @bind="_title" @bind:event="oninput" @onkeydown="TitleKey" />
+
+    <div class="field-row">
+        <label>
+            <span>Project</span>
+            <select @bind="_projectId">
+                <option value="">None</option>
+                @foreach (var project in Projects)
+                {
+                    <option value="@project.Id">@project.Name</option>
+                }
+            </select>
+        </label>
+        <label>
+            <span>Due</span>
+            <input type="date" @bind="_due" />
+        </label>
+    </div>
+
+    @if (Projects.Any(p => p.Id == ProjectId && p.Shared))
+    {
+        <label class="field">
+            <span>For</span>
+            <select @bind="_assigneeId">
+                <option value="">Anyone</option>
+                @foreach (var member in Board.Members)
+                {
+                    <option value="@member.Id">@(member.IsMe ? $"{member.Name} (me)" : member.Name)</option>
+                }
+            </select>
+        </label>
+    }
+
+    <label class="field">
+        <span>Notes</span>
+        <textarea rows="10" placeholder="Anything worth remembering" @bind="_notes" @bind:event="oninput"></textarea>
+    </label>
+
+    <div class="panel-actions">
+        <button class="btn btn-accent" disabled="@(!Dirty)" @onclick="Save">Save</button>
+        @if (_confirmDelete)
+        {
+            <button class="btn btn-danger" @onclick="Delete">Delete for good</button>
+        }
+        else
+        {
+            <button class="btn" @onclick="() => _confirmDelete = true">Delete</button>
+        }
+    </div>
+</aside>
+
+@code {
+    [Parameter, EditorRequired] public CardDto Card { get; set; } = default!;
+    [Parameter, EditorRequired] public List<ProjectDto> Projects { get; set; } = [];
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private Guid _loadedId;
+    private string _title = "";
+    private string? _notes;
+    private DateOnly? _due;
+    private string _projectId = "";
+    private string _assigneeId = "";
+    private bool _confirmDelete;
+
+    private Guid? ProjectId => Guid.TryParse(_projectId, out var id) ? id : null;
+    private Guid? AssigneeId => Guid.TryParse(_assigneeId, out var id) && Projects.Any(p => p.Id == ProjectId && p.Shared) ? id : null;
+
+    private bool Dirty =>
+        _title.Trim() != Card.Title || (_notes ?? "") != (Card.Notes ?? "") || _due != Card.DueDate || ProjectId != Card.ProjectId
+        || AssigneeId != Card.AssigneeId;
+
+    protected override void OnParametersSet()
+    {
+        // Load the fields only when a different card is opened, so typing isn't overwritten.
+        if (Card.Id == _loadedId) return;
+        _loadedId = Card.Id;
+        _title = Card.Title;
+        _notes = Card.Notes;
+        _due = Card.DueDate;
+        _projectId = Card.ProjectId?.ToString() ?? "";
+        _assigneeId = Card.AssigneeId?.ToString() ?? "";
+        _confirmDelete = false;
+    }
+
+    /// <summary>Closing keeps any edits: they are saved first.</summary>
+    public async Task CloseAsync()
+    {
+        if (Dirty && !string.IsNullOrWhiteSpace(_title))
+        {
+            await Save();
+        }
+        await OnClose.InvokeAsync();
+    }
+
+    private async Task Save()
+    {
+        if (string.IsNullOrWhiteSpace(_title)) return;
+        await Board.SaveAsync(Card.Id, new UpdateCardRequest(_title.Trim(), _notes, _due, ProjectId, AssigneeId));
+    }
+
+    private async Task TitleKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await Save();
+    }
+
+    private async Task ChangeColumn(ChangeEventArgs e)
+    {
+        if (Enum.TryParse(e.Value?.ToString(), out BoardColumn column) && column != Card.Column)
+        {
+            await Board.MoveAsync(Card.Id, column, null);
+        }
+    }
+
+    private async Task Delete()
+    {
+        if (await Board.DeleteAsync(Card.Id))
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+}

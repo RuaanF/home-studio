@@ -1,0 +1,28 @@
+@using Markdig
+@using System.Text.RegularExpressions
+@* Shows a wiki page body as formatted Markdown. Raw HTML is switched off, so a page can't inject markup.
+   [[Page title]] becomes a link to that page, or stays as typed when no page has that title. *@
+
+<div class="md">@((MarkupString)Markdown.ToHtml(WithPageLinks(Body), Pipeline))</div>
+
+@code {
+    [Parameter, EditorRequired] public string Body { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<HomeStudio.Shared.Wiki.WikiPageSummary> Pages { get; set; } = [];
+
+    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
+        .DisableHtml()
+        .UsePipeTables()
+        .UseTaskLists()
+        .UseAutoLinks()
+        .UseEmphasisExtras()
+        .Build();
+
+    private static readonly Regex PageLink = new(@"\[\[([^\[\]]+)\]\]", RegexOptions.Compiled);
+
+    private string WithPageLinks(string body) => PageLink.Replace(body, m =>
+    {
+        var title = m.Groups[1].Value.Trim();
+        var page = Pages.FirstOrDefault(p => string.Equals(p.Title, title, StringComparison.OrdinalIgnoreCase));
+        return page == null ? m.Value : $"[{title}](wiki/{page.Id})";
+    });
+}

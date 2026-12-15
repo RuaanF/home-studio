@@ -1,0 +1,432 @@
+@page "/wiki"
+@page "/wiki/{Id:guid}"
+@implements IDisposable
+@using HomeStudio.Shared.Wiki
+@inject BoardState Board
+@inject HttpClient Http
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>@(_page?.Title ?? "Wiki") · HomeStudio</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>Wiki</h1>
+        <p class="muted">@Board.Space · @_tree.Count pages</p>
+    </div>
+    <div class="head-actions">
+        <label class="search">
+            <input id="hs-search" placeholder="Search pages" @bind="_search" @bind:event="oninput" />
+            <kbd>/</kbd>
+        </label>
+        <button class="btn btn-accent" @onclick="StartNew">+ New page</button>
+    </div>
+</header>
+
+@if (_error != null)
+{
+    <div class="error-bar">@_error <button class="link" @onclick="() => _error = null">Dismiss</button></div>
+}
+
+<div class="wiki">
+    <nav class="box wiki-tree">
+        <div class="nav-heading">@Board.Space wiki</div>
+        @if (_newOpen)
+        {
+            <div class="wiki-new">
+                <input id="hs-new-page" placeholder="Page title" @bind="_newTitle" @bind:event="oninput" @onkeydown="NewKey" />
+                <select @bind="_newParent">
+                    <option value="">Top level</option>
+                    @foreach (var (node, depth) in Flat(null, 0, _tree))
+                    {
+                        <option value="@node.Id">@(new string('\u00A0', depth * 3))@node.Title</option>
+                    }
+                </select>
+                <select @bind="_newTemplate">
+                    <option value="">Blank</option>
+                    @foreach (var name in WikiTemplates.Names)
+                    {
+                        <option value="@name">@name</option>
+                    }
+                </select>
+                <div class="panel-actions">
+                    <button class="btn btn-accent" @onclick="CreatePage">Add</button>
+                    <button class="link" @onclick="() => _newOpen = false">Cancel</button>
+                </div>
+            </div>
+        }
+        @foreach (var (node, depth) in Flat(null, 0, Filtered))
+        {
+            <a class="tree-item @(node.Id == Id ? "active" : "")" href="wiki/@node.Id" style="padding-left:@(12 + depth * 16)px">
+                @node.Title
+            </a>
+        }
+        @if (_tree.Count == 0 && _treeLoaded)
+        {
+            <p class="muted">No pages yet.</p>
+        }
+    </nav>
+
+    <article class="box wiki-page">
+        @if (_page == null)
+        {
+            <p class="muted">@(Id == null ? "Pick a page, or add one." : "Loading…")</p>
+        }
+        else
+        {
+            <div class="crumbs muted">
+                @foreach (var crumb in Crumbs(_page.ParentId))
+                {
+                    <a href="wiki/@crumb.Id">@crumb.Title</a><span> / </span>
+                }
+                <span>@_page.Title</span>
+            </div>
+
+            @if (_editing)
+            {
+                <input class="wiki-title-input" @bind="_title" @bind:event="oninput" @onblur="SaveAsync" />
+            }
+            else
+            {
+                <h2 class="wiki-title">@_page.Title</h2>
+            }
+
+            <div class="wiki-meta">
+                <span class="muted">Edited @Ago(_page.UpdatedAt)</span>
+                @if (_page.Template != null)
+                {
+                    <span class="tag">Template: @_page.Template</span>
+                }
+                <span class="seg">
+                    <button class="@(_editing ? "on" : "")" @onclick="() => _editing = true">Edit</button>
+                    <button class="@(_editing ? "" : "on")" @onclick="Preview">Preview</button>
+                </span>
+            </div>
+
+            @if (_editing)
+            {
+                <textarea class="wiki-body" placeholder="Write in Markdown. [[Page title]] links to another page."
+                          @bind="_body" @bind:event="oninput" @onblur="SaveAsync"></textarea>
+                <div class="wiki-edit-foot">
+                    <label>
+                        <span class="muted">Under</span>
+                        <select value="@(_page.ParentId?.ToString() ?? "")" @onchange="MoveUnder">
+                            <option value="">Top level</option>
+                            @foreach (var (node, depth) in Flat(null, 0, _tree).Where(p => p.Page.Id != _page.Id))
+                            {
+                                <option value="@node.Id">@(new string('\u00A0', depth * 3))@node.Title</option>
+                            }
+                        </select>
+                    </label>
+                    @if (_confirmDelete)
+                    {
+                        <button class="btn btn-danger" @onclick="DeletePage">Delete for good</button>
+                    }
+                    else
+                    {
+                        <button class="btn" @onclick="() => _confirmDelete = true">Delete page</button>
+                    }
+                </div>
+            }
+            else
+            {
+                <MarkdownView Body="@_page.Body" Pages="_tree" />
+            }
+        }
+    </article>
+
+    <aside class="box wiki-links">
+        <div class="box-head"><h2>Linked tasks</h2><span class="muted">@LinkedCards.Count</span></div>
+        @foreach (var card in LinkedCards)
+        {
+            var project = Board.ProjectOf(card);
+            <div class="card">
+                <span class="card-title">@card.Title</span>
+                <span class="card-meta">
+                    <span>@if (project != null) {<span class="dot" style="background:@project.Colour"></span>@project.Name}</span>
+                    <span>
+                        @if (card.Column == BoardColumn.Done) { <span>Done</span> }
+                        else if (card.DueDate is { } due) { <span class="@(due < Dates.Today ? "overdue" : "")">@Dates.Friendly(due)</span> }
+                        <button class="link unlink" title="Unlink from this page" @onclick="() => Unlink(card.Id)">×</button>
+                    </span>
+                </span>
+            </div>
+        }
+        @if (_page != null)
+        {
+            <input class="add-input" placeholder="New card  #project !fri" @bind="_cardText" @bind:event="oninput" @onkeydown="CardKey" />
+            <select class="field-inline" value="" @onchange="LinkExisting">
+                <option value="">Link a card from the board…</option>
+                @foreach (var card in Board.Cards.Where(c => _page.LinkedCardIds.Contains(c.Id) == false).OrderBy(c => c.Title))
+                {
+                    <option value="@card.Id">@card.Title</option>
+                }
+            </select>
+            <p class="muted small">New cards go to This week and stay linked here.</p>
+        }
+    </aside>
+</div>
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    private List<WikiPageSummary> _tree = [];
+    private bool _treeLoaded;
+    private Space? _treeSpace;
+    private WikiPageDto? _page;
+    private bool _editing;
+    private string _title = "";
+    private string _body = "";
+    private bool _confirmDelete;
+    private string _search = "";
+    private string? _error;
+
+    private bool _newOpen;
+    private string _newTitle = "";
+    private string _newParent = "";
+    private string _newTemplate = "";
+    private bool _focusNew;
+
+    private string _cardText = "";
+
+    private List<WikiPageSummary> Filtered => _search.Length == 0
+        ? _tree
+        : _tree.Where(p => p.Title.Contains(_search, StringComparison.OrdinalIgnoreCase)).Select(p => p with { ParentId = null }).ToList();
+
+    private List<CardDto> LinkedCards => _page == null
+        ? []
+        : Board.Cards.Where(c => _page.LinkedCardIds.Contains(c.Id)).OrderBy(c => c.Column).ThenBy(c => c.Position).ToList();
+
+    protected override void OnInitialized() => Board.Changed += OnBoardChanged;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_page != null && _page.Id != Id) await SaveAsync();
+        await LoadTreeIfNeeded();
+        await LoadPage();
+    }
+
+    private async void OnBoardChanged()
+    {
+        // Switching space reloads the tree and leaves the page if it belongs to the other space.
+        if (Board.Loaded && _treeSpace != Board.Space)
+        {
+            await LoadTreeIfNeeded();
+            if (_page != null && _page.Space != Board.Space) Nav.NavigateTo("wiki");
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadTreeIfNeeded()
+    {
+        if (!Board.Loaded || _treeSpace == Board.Space) return;
+        _treeSpace = Board.Space;
+        await Run(async () => _tree = await Http.GetFromJsonAsync<List<WikiPageSummary>>($"api/wiki?space={Board.Space}") ?? []);
+        _treeLoaded = true;
+    }
+
+    private async Task LoadPage()
+    {
+        _confirmDelete = false;
+        if (Id == null)
+        {
+            _page = null;
+            return;
+        }
+        if (_page?.Id == Id) return;
+        await Run(async () => Show(await Http.GetFromJsonAsync<WikiPageDto>($"api/wiki/{Id}")));
+    }
+
+    private void Show(WikiPageDto? page)
+    {
+        _page = page;
+        _title = page?.Title ?? "";
+        _body = page?.Body ?? "";
+        // A fresh page opens in Edit so you can start writing.
+        _editing = page != null && page.Body.Length == 0;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_page == null || string.IsNullOrWhiteSpace(_title)) return;
+        if (_title.Trim() == _page.Title && _body == _page.Body) return;
+        await Save(_page.ParentId);
+    }
+
+    private async Task Save(Guid? parentId)
+    {
+        var page = _page!;
+        await Run(async () =>
+        {
+            var response = await Http.PutAsJsonAsync($"api/wiki/{page.Id}", new UpdateWikiPageRequest(_title.Trim(), _body, parentId));
+            response.EnsureSuccessStatusCode();
+            var saved = await response.Content.ReadFromJsonAsync<WikiPageDto>();
+            if (saved == null) return;
+            if (_page?.Id == saved.Id) _page = saved;
+            var i = _tree.FindIndex(p => p.Id == saved.Id);
+            if (i >= 0) _tree[i] = _tree[i] with { Title = saved.Title, ParentId = saved.ParentId, UpdatedAt = saved.UpdatedAt };
+        });
+    }
+
+    private async Task Preview()
+    {
+        await SaveAsync();
+        _editing = false;
+    }
+
+    private async Task MoveUnder(ChangeEventArgs e)
+    {
+        if (_page == null) return;
+        var parent = Guid.TryParse(e.Value?.ToString(), out var id) ? id : (Guid?)null;
+        await Save(parent);
+    }
+
+    private void StartNew()
+    {
+        _newOpen = true;
+        _newTitle = "";
+        _newTemplate = "";
+        // New pages go next to the open page: under it if it's a section, otherwise beside it.
+        _newParent = (_page == null ? (Guid?)null : _page.ParentId ?? _page.Id)?.ToString() ?? "";
+        _focusNew = true;
+    }
+
+    private async Task NewKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await CreatePage();
+        else if (e.Key == "Escape") _newOpen = false;
+    }
+
+    private async Task CreatePage()
+    {
+        if (string.IsNullOrWhiteSpace(_newTitle)) return;
+        var parent = Guid.TryParse(_newParent, out var id) ? id : (Guid?)null;
+        var request = new CreateWikiPageRequest(Board.Space, parent, _newTitle.Trim(), _newTemplate.Length == 0 ? null : _newTemplate);
+        await Run(async () =>
+        {
+            var response = await Http.PostAsJsonAsync("api/wiki", request);
+            response.EnsureSuccessStatusCode();
+            var page = await response.Content.ReadFromJsonAsync<WikiPageDto>();
+            if (page == null) return;
+            _tree.Add(new WikiPageSummary(page.Id, page.Space, page.ParentId, page.Title, int.MaxValue, page.Template, page.UpdatedAt));
+            _newOpen = false;
+            Show(page);
+            _editing = true;
+            Nav.NavigateTo($"wiki/{page.Id}");
+        });
+    }
+
+    private async Task DeletePage()
+    {
+        if (_page == null) return;
+        var id = _page.Id;
+        await Run(async () =>
+        {
+            var response = await Http.DeleteAsync($"api/wiki/{id}");
+            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                _error = "Move or delete its sub-pages first.";
+                _confirmDelete = false;
+                return;
+            }
+            response.EnsureSuccessStatusCode();
+            _tree.RemoveAll(p => p.Id == id);
+            _page = null;
+            Nav.NavigateTo("wiki");
+        });
+    }
+
+    private async Task CardKey(KeyboardEventArgs e)
+    {
+        if (e.Key != "Enter" || _page == null || string.IsNullOrWhiteSpace(_cardText)) return;
+        var page = _page;
+        await Run(async () =>
+        {
+            var response = await Http.PostAsJsonAsync($"api/wiki/{page.Id}/cards", new CreateLinkedCardRequest(_cardText.Trim(), Dates.Today));
+            response.EnsureSuccessStatusCode();
+            var card = await response.Content.ReadFromJsonAsync<CardDto>();
+            if (card == null) return;
+            Board.Cards.Add(card);
+            page.LinkedCardIds.Add(card.Id);
+            _cardText = "";
+        });
+    }
+
+    private async Task LinkExisting(ChangeEventArgs e)
+    {
+        if (_page == null || !Guid.TryParse(e.Value?.ToString(), out var cardId)) return;
+        var page = _page;
+        await Run(async () =>
+        {
+            var response = await Http.PutAsync($"api/wiki/{page.Id}/cards/{cardId}", null);
+            response.EnsureSuccessStatusCode();
+            page.LinkedCardIds.Add(cardId);
+        });
+    }
+
+    private async Task Unlink(Guid cardId)
+    {
+        if (_page == null) return;
+        var page = _page;
+        await Run(async () =>
+        {
+            var response = await Http.DeleteAsync($"api/wiki/{page.Id}/cards/{cardId}");
+            response.EnsureSuccessStatusCode();
+            page.LinkedCardIds.Remove(cardId);
+        });
+    }
+
+    // Pages in tree order with their depth.
+    private static IEnumerable<(WikiPageSummary Page, int Depth)> Flat(Guid? parentId, int depth, List<WikiPageSummary> pages)
+    {
+        foreach (var page in pages.Where(p => p.ParentId == parentId).OrderBy(p => p.Position).ThenBy(p => p.Title))
+        {
+            yield return (page, depth);
+            foreach (var child in Flat(page.Id, depth + 1, pages)) yield return child;
+        }
+    }
+
+    private IEnumerable<WikiPageSummary> Crumbs(Guid? parentId)
+    {
+        var chain = new List<WikiPageSummary>();
+        for (var at = _tree.FirstOrDefault(p => p.Id == parentId); at != null && chain.Count < 10; at = _tree.FirstOrDefault(p => p.Id == at.ParentId))
+        {
+            chain.Insert(0, at);
+        }
+        return chain;
+    }
+
+    private static string Ago(DateTime utc)
+    {
+        var span = DateTime.UtcNow - utc;
+        if (span.TotalMinutes < 1) return "just now";
+        if (span.TotalHours < 1) return $"{(int)span.TotalMinutes} min ago";
+        if (span.TotalDays < 1) return $"{(int)span.TotalHours} h ago";
+        return Dates.Friendly(DateOnly.FromDateTime(utc.ToLocalTime()));
+    }
+
+    private async Task<bool> Run(Func<Task> action)
+    {
+        try
+        {
+            await action();
+            return true;
+        }
+        catch (HttpRequestException ex)
+        {
+            _error = ex.StatusCode == null ? "Can't reach the server." : $"That didn't save ({(int)ex.StatusCode}).";
+            return false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusNew)
+        {
+            _focusNew = false;
+            await JS.InvokeVoidAsync("hs.focus", "hs-new-page");
+        }
+    }
+
+    public void Dispose() => Board.Changed -= OnBoardChanged;
+}

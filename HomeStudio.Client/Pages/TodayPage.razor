@@ -1,0 +1,234 @@
+@page "/today"
+@using HomeStudio.Shared.Today
+@inject BoardState Board
+@inject NavigationManager Nav
+@inject HttpClient Http
+
+<PageTitle>Today · HomeStudio</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>Today</h1>
+        <p class="muted">
+            @DateTime.Now.ToString("dddd d MMMM", Culture)
+            @if (_focus != null)
+            {
+                <span> · @_focus.Doing.Count in Doing · </span>
+                <span class="@(Overdue > 0 ? "overdue" : "")">@Overdue overdue</span>
+                <span> · @DueToday due today</span>
+            }
+        </p>
+    </div>
+</header>
+
+<input id="hs-today-add" class="today-add" placeholder="Add to This week in @Board.Space   #project !fri"
+       @bind="_newText" @bind:event="oninput" @onkeydown="AddKey" />
+
+<div class="overview-grid">
+    <section class="box">
+        <div class="box-head"><h2>Focus</h2><span class="muted">Personal and Work</span></div>
+
+        @if (_focus == null)
+        {
+            <p class="muted">@(_focusFailed ? "Couldn't load your cards." : "Loading…")</p>
+        }
+        else
+        {
+            <div class="nav-heading">Doing</div>
+            @if (_focus.Doing.Count == 0)
+            {
+                <p class="muted">Nothing in Doing.</p>
+            }
+            @foreach (var card in _focus.Doing)
+            {
+                @Row(card)
+            }
+
+            <div class="nav-heading">Due today or overdue</div>
+            @if (_focus.Due.Count == 0)
+            {
+                <p class="muted">Nothing due.</p>
+            }
+            @foreach (var card in _focus.Due)
+            {
+                @Row(card)
+            }
+        }
+    </section>
+
+    <div class="stack">
+        <section class="box">
+            <div class="box-head"><h2>Weather</h2><span class="muted">@(_weather?.Place ?? "Melkbosstrand")</span></div>
+            @if (_weather == null)
+            {
+                <p class="muted">@(_weatherLoaded ? "Weather isn't available right now." : "Loading…")</p>
+            }
+            else
+            {
+                <div class="weather-now">
+                    <span class="weather-temp">@Math.Round(_weather.TempC)°</span>
+                    <span>
+                        <span class="row-title">@_weather.Summary</span>
+                        <span class="muted small">Wind @Math.Round(_weather.WindKmh) km/h</span>
+                    </span>
+                </div>
+                <div class="weather-days">
+                    @foreach (var day in _weather.Days)
+                    {
+                        <span class="weather-day">
+                            <span class="muted small">@Dates.Friendly(day.Date)</span>
+                            <span>@day.Summary</span>
+                            <span class="small">@Math.Round(day.MaxC)° / @Math.Round(day.MinC)°</span>
+                            @if (day.RainChance is > 0)
+                            {
+                                <span class="muted small">@day.RainChance% rain</span>
+                            }
+                        </span>
+                    }
+                </div>
+            }
+        </section>
+
+        <section class="box">
+            <div class="box-head"><h2>Fixtures</h2><span class="muted">Home games</span></div>
+            @if (_fixtures == null)
+            {
+                <p class="muted">@(_fixturesLoaded ? "Fixtures aren't available right now." : "Loading…")</p>
+            }
+            else
+            {
+                @foreach (var team in _fixtures)
+                {
+                    <div class="fixture">
+                        <span class="row-title">@team.Team</span>
+                        @if (team.Next is { } next)
+                        {
+                            <span class="small">Next: @next.Home v @next.Away <span class="muted">@When(next)</span></span>
+                        }
+                        @if (team.Last is { } last)
+                        {
+                            <span class="small muted">Last: @last.Home @last.HomeScore–@last.AwayScore @last.Away</span>
+                        }
+                        @if (!team.Reached)
+                        {
+                            <span class="small muted">Couldn't reach the fixtures source.</span>
+                        }
+                        else if (team.Next == null && team.Last == null)
+                        {
+                            <span class="small muted">No home games listed.</span>
+                        }
+                    </div>
+                }
+            }
+        </section>
+    </div>
+</div>
+
+@code {
+    private static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.InvariantCulture;
+
+    private TodayFocus? _focus;
+    private bool _focusFailed;
+    private WeatherDto? _weather;
+    private bool _weatherLoaded;
+    private List<TeamFixtures>? _fixtures;
+    private bool _fixturesLoaded;
+    private string _newText = "";
+
+    private int Overdue => _focus?.Doing.Concat(_focus.Due).Count(c => c.DueDate < Dates.Today) ?? 0;
+    private int DueToday => _focus?.Doing.Concat(_focus.Due).Count(c => c.DueDate == Dates.Today) ?? 0;
+
+    private RenderFragment Row(CardDto card) => __builder =>
+    {
+        var project = _focus!.Projects.FirstOrDefault(p => p.Id == card.ProjectId);
+        <button class="row" @onclick="() => OpenCard(card)">
+            <span class="dot" style="background:@(project?.Colour ?? "var(--text-muted)")"></span>
+            <span class="row-title">@card.Title</span>
+            <span class="muted row-project">@card.Space@(project != null ? $" · {project.Name}" : "")</span>
+            <span class="row-due @(card.DueDate < Dates.Today ? "overdue" : "")">@(card.DueDate is { } due ? Dates.Friendly(due) : "")</span>
+        </button>
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The three boxes load side by side; each one copes with its own failure.
+        await Task.WhenAll(LoadFocus(), LoadWeather(), LoadFixtures());
+    }
+
+    private async Task LoadFocus()
+    {
+        try
+        {
+            _focus = await Http.GetFromJsonAsync<TodayFocus>($"api/today/focus?today={Dates.Today:yyyy-MM-dd}");
+            _focusFailed = false;
+        }
+        catch (HttpRequestException)
+        {
+            _focusFailed = true;
+        }
+        StateHasChanged();
+    }
+
+    private async Task LoadWeather()
+    {
+        try
+        {
+            var response = await Http.GetAsync("api/today/weather");
+            if (response.StatusCode == System.Net.HttpStatusCode.OK)
+            {
+                _weather = await response.Content.ReadFromJsonAsync<WeatherDto>();
+            }
+        }
+        catch (HttpRequestException)
+        {
+        }
+        _weatherLoaded = true;
+        StateHasChanged();
+    }
+
+    private async Task LoadFixtures()
+    {
+        try
+        {
+            _fixtures = await Http.GetFromJsonAsync<List<TeamFixtures>>("api/today/fixtures");
+        }
+        catch (HttpRequestException)
+        {
+        }
+        _fixturesLoaded = true;
+        StateHasChanged();
+    }
+
+    private static string When(FixtureDto fixture)
+    {
+        if (fixture.Kickoff is { } kickoff)
+        {
+            var local = kickoff.ToLocalTime();
+            return $"{Dates.Friendly(DateOnly.FromDateTime(local.DateTime))} {local:HH:mm}";
+        }
+        return fixture.Date is { } date ? Dates.Friendly(date) : "";
+    }
+
+    private async Task AddKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            _newText = "";
+        }
+        else if (e.Key == "Enter" && await Board.AddCardAsync(BoardColumn.ThisWeek, _newText))
+        {
+            _newText = "";
+            await LoadFocus();
+        }
+    }
+
+    private async Task OpenCard(CardDto card)
+    {
+        if (card.Space != Board.Space)
+        {
+            await Board.SetSpaceAsync(card.Space);
+        }
+        Board.PendingOpen = card.Id;
+        Nav.NavigateTo("");
+    }
+}

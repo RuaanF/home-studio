@@ -1,0 +1,25 @@
+@inject AuthService Auth
+
+<div class="signin">
+    <div class="signin-card">
+        <div class="brand"><span class="brand-mark"></span>HomeStudio</div>
+        @switch (Auth.Status)
+        {
+            case AuthStatus.Checking:
+                <p class="muted">Checking your sign-in…</p>
+                break;
+            case AuthStatus.Denied:
+                <p>This Google account isn't on the allowed list.</p>
+                <button class="btn" @onclick="Auth.SignOutAsync">Use another account</button>
+                break;
+            case AuthStatus.Unreachable:
+                <p>Can't reach the server. Check that the API is running.</p>
+                <button class="btn btn-accent" @onclick="Auth.InitAsync">Try again</button>
+                break;
+            default:
+                <p class="muted">Your home base for life and work.</p>
+                <button class="btn btn-accent" @onclick="Auth.SignInAsync">Sign in with Google</button>
+                break;
+        }
+    </div>
+</div>
