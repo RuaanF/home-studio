@@ -12,6 +12,10 @@
                 <p>This Google account isn't on the allowed list.</p>
                 <button class="btn" @onclick="Auth.SignOutAsync">Use another account</button>
                 break;
+            case AuthStatus.Failed:
+                <p>Couldn't check your sign-in. A blocker or a slow connection may have stopped Google sign-in from loading.</p>
+                <button class="btn btn-accent" @onclick="Auth.InitAsync">Try again</button>
+                break;
             case AuthStatus.Unreachable:
                 <p>Can't reach the server. Check that the API is running.</p>
                 <button class="btn btn-accent" @onclick="Auth.InitAsync">Try again</button>

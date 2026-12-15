@@ -8,7 +8,7 @@ public class AuthTokenHandler(IJSRuntime js) : DelegatingHandler(new HttpClientH
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var token = await js.InvokeAsync<string?>("hs.token", cancellationToken);
+        var token = await js.InvokeAsync<string?>("hsBoot.token", cancellationToken);
         if (token != null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);

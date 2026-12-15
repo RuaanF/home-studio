@@ -4,7 +4,7 @@ using Microsoft.JSInterop;
 
 namespace HomeStudio.Client.Services;
 
-public enum AuthStatus { Checking, SignedOut, Denied, Unreachable, SignedIn }
+public enum AuthStatus { Checking, SignedOut, Denied, Unreachable, Failed, SignedIn }
 
 public class AuthService(IJSRuntime js, HttpClient http)
 {
@@ -17,7 +17,21 @@ public class AuthService(IJSRuntime js, HttpClient http)
     /// <summary>On start-up: Firebase remembers the last sign-in, so check it with the API.</summary>
     public async Task InitAsync()
     {
-        var token = await js.InvokeAsync<string?>("hs.token");
+        Set(AuthStatus.Checking);
+        string? token;
+        try
+        {
+            // hsBoot.token waits for Firebase to load; give up rather than show "Checking" forever.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            token = await js.InvokeAsync<string?>("hsBoot.token", timeout.Token);
+        }
+        catch (Exception ex) when (ex is JSException or OperationCanceledException)
+        {
+            Console.Error.WriteLine($"Sign-in check failed: {ex.Message}");
+            Set(AuthStatus.Failed);
+            return;
+        }
+
         if (token == null)
         {
             Set(AuthStatus.SignedOut);
