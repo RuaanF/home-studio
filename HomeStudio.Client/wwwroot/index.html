@@ -29,6 +29,20 @@
         <a href="." class="reload">Reload</a>
         <span class="dismiss">🗙</span>
     </div>
+    <script>
+    // The module script below loads Firebase from a CDN and can finish after
+    // Blazor has started. Blazor's start-up calls go through hsBoot, which waits
+    // for that script instead of failing because window.hs isn't there yet.
+    (() => {
+        let ready;
+        const whenReady = new Promise(resolve => ready = resolve);
+        window.hsBoot = {
+            ready: () => ready(),
+            token: async () => { await whenReady; return await window.hs.token(); },
+            keys: async ref => { await whenReady; window.hs.keys(ref); }
+        };
+    })();
+    </script>
     <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
     import { getAuth, signInWithPopup, GoogleAuthProvider, signOut } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
@@ -80,6 +94,9 @@
 
     // Firefox only starts a drag when it carries some data.
     document.addEventListener('dragstart', e => { if (e.dataTransfer) e.dataTransfer.setData('text/plain', ''); });
+
+    // Everything above exists now: let hsBoot's calls through.
+    window.hsBoot.ready();
         </script>
 
     <script src="_framework/blazor.webassembly.js"></script>

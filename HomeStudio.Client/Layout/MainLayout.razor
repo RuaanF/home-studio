@@ -103,7 +103,7 @@ else
         if (firstRender)
         {
             _ref = DotNetObjectReference.Create(this);
-            await JS.InvokeVoidAsync("hs.keys", _ref);
+            await JS.InvokeVoidAsync("hsBoot.keys", _ref);
         }
         if (_focusProject)
         {
