@@ -1,4 +1,5 @@
 @inject AuthService Auth
+@implements IDisposable
 
 <div class="signin">
     <div class="signin-card">
@@ -27,3 +28,13 @@
         }
     </div>
 </div>
+
+@code {
+    // This component has no parameters, so Blazor doesn't redraw it when the
+    // layout redraws. Listen for sign-in changes and redraw it ourselves.
+    protected override void OnInitialized() => Auth.Changed += OnAuthChanged;
+
+    private void OnAuthChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Auth.Changed -= OnAuthChanged;
+}
