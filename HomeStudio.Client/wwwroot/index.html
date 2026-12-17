@@ -30,6 +30,10 @@
         <span class="dismiss">🗙</span>
     </div>
     <script>
+    // Apply the remembered sidebar state before the app draws, so it doesn't jump on load.
+    try { if (localStorage.getItem('hs.sidebar') === 'collapsed') document.documentElement.dataset.sidebar = 'collapsed'; } catch { }
+    </script>
+    <script>
     // The module script below loads Firebase from a CDN and can finish after
     // Blazor has started. Blazor's start-up calls go through hsBoot, which waits
     // for that script instead of failing because window.hs isn't there yet.
@@ -79,7 +83,14 @@
             const el = document.getElementById(id);
             if (el) { el.focus(); if (el.select) el.select(); }
         },
-        // Shortcuts: n new card, w switch space, / search, Escape close.
+        // Collapse or expand the sidebar and remember it on this device.
+        toggleSidebar: function () {
+            const root = document.documentElement;
+            const collapsed = root.dataset.sidebar !== 'collapsed';
+            if (collapsed) root.dataset.sidebar = 'collapsed'; else delete root.dataset.sidebar;
+            try { localStorage.setItem('hs.sidebar', collapsed ? 'collapsed' : 'open'); } catch { }
+        },
+        // Shortcuts: n new card, w switch space, / search, [ sidebar, Escape close.
         keys: function (ref) {
             document.addEventListener('keydown', e => {
                 if (e.key === 'Escape') { ref.invokeMethodAsync('OnKey', 'Escape'); return; }
@@ -87,6 +98,7 @@
                 const typing = t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
                 if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
                 if (e.key === '/') { e.preventDefault(); window.hs.focus('hs-search'); return; }
+                if (e.key === '[') { e.preventDefault(); window.hs.toggleSidebar(); return; }
                 if (e.key === 'n' || e.key === 'w') { e.preventDefault(); ref.invokeMethodAsync('OnKey', e.key); }
             });
         }

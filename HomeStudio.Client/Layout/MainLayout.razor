@@ -13,29 +13,38 @@ else
 {
     <div class="app @(Board.Space == Space.Work ? "space-work" : "space-personal")">
         <aside class="sidebar">
-            <div class="brand"><span class="brand-mark"></span>HomeStudio</div>
+            <div class="sidebar-top">
+                <div class="brand"><span class="brand-mark"></span><span class="label">HomeStudio</span></div>
+                <button class="sidebar-toggle" title="Collapse or expand the sidebar ([)" aria-label="Collapse or expand the sidebar" @onclick="ToggleSidebar">
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                        <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.3" />
+                        <rect x="3.5" y="4.5" width="3" height="7" rx="0.75" fill="currentColor" />
+                    </svg>
+                    <kbd class="label">[</kbd>
+                </button>
+            </div>
 
             <div class="space-toggle" title="Switch with W">
-                <button class="@(Board.Space == Space.Personal ? "on" : "")" @onclick="() => SwitchTo(Space.Personal)">Personal</button>
-                <button class="@(Board.Space == Space.Work ? "on" : "")" @onclick="() => SwitchTo(Space.Work)">Work</button>
+                <button class="@(Board.Space == Space.Personal ? "on" : "")" title="Personal" @onclick="() => SwitchTo(Space.Personal)"><span class="label">Personal</span><span class="short">P</span></button>
+                <button class="@(Board.Space == Space.Work ? "on" : "")" title="Work" @onclick="() => SwitchTo(Space.Work)"><span class="label">Work</span><span class="short">W</span></button>
             </div>
 
             <nav class="nav">
-                <NavLink class="nav-item" href="today"><span class="nav-icon"></span>Today</NavLink>
+                <NavLink class="nav-item" href="today" title="Today"><span class="nav-icon"></span><span class="label">Today</span></NavLink>
                 @if (Board.Space == Space.Work)
                 {
-                    <NavLink class="nav-item" href="overview"><span class="nav-icon"></span>Overview</NavLink>
+                    <NavLink class="nav-item" href="overview" title="Overview"><span class="nav-icon"></span><span class="label">Overview</span></NavLink>
                 }
-                <NavLink class="nav-item" href="" Match="NavLinkMatch.All"><span class="nav-icon"></span>Board</NavLink>
-                <NavLink class="nav-item" href="wiki"><span class="nav-icon"></span>Wiki</NavLink>
+                <NavLink class="nav-item" href="" Match="NavLinkMatch.All" title="Board"><span class="nav-icon"></span><span class="label">Board</span></NavLink>
+                <NavLink class="nav-item" href="wiki" title="Wiki"><span class="nav-icon"></span><span class="label">Wiki</span></NavLink>
             </nav>
 
             <div class="nav-heading">Projects</div>
             <nav class="nav">
                 @foreach (var project in Board.Projects)
                 {
-                    <button class="nav-item @(Board.ProjectFilter == project.Id ? "active" : "")" @onclick="() => FilterTo(project.Id)">
-                        <span class="nav-icon" style="background:@project.Colour"></span>@project.Name
+                    <button class="nav-item @(Board.ProjectFilter == project.Id ? "active" : "")" title="@project.Name" @onclick="() => FilterTo(project.Id)">
+                        <span class="nav-icon" style="background:@project.Colour"></span><span class="label">@project.Name</span>
                         @if (project.Shared)
                         {
                             <span class="shared-tag" title="Shared with your family">shared</span>
@@ -54,7 +63,7 @@ else
             </nav>
 
             <div class="sidebar-foot">
-                <span class="avatar">@Initial</span>
+                <span class="avatar" title="@Auth.Name">@Initial</span>
                 <span class="who">@Auth.Name</span>
                 <button class="link" @onclick="Auth.SignOutAsync">Sign out</button>
             </div>
@@ -144,6 +153,9 @@ else
             Nav.NavigateTo("");
         }
     }
+
+    // The collapsed state lives on <html> and in localStorage, so it's set before Blazor draws anything.
+    private async Task ToggleSidebar() => await JS.InvokeVoidAsync("hs.toggleSidebar");
 
     private void FilterTo(Guid projectId)
     {
