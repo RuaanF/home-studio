@@ -37,6 +37,10 @@ else
                 }
                 <NavLink class="nav-item" href="" Match="NavLinkMatch.All" title="Board"><span class="nav-icon"></span><span class="label">Board</span></NavLink>
                 <NavLink class="nav-item" href="wiki" title="Wiki"><span class="nav-icon"></span><span class="label">Wiki</span></NavLink>
+                @if (Board.Space == Space.Personal)
+                {
+                    <NavLink class="nav-item" href="spending" title="Spending"><span class="nav-icon"></span><span class="label">Spending</span></NavLink>
+                }
             </nav>
 
             <div class="nav-heading">Projects</div>
@@ -144,11 +148,11 @@ else
     private string CurrentPath => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0];
     private bool OnBoard => CurrentPath.Length == 0;
 
-    // The overview is a Work page, so Personal goes back to the board.
+    // The overview is a Work page and spending a Personal one, so switching away goes back to the board.
     private async Task SwitchTo(Space space)
     {
         await Board.SetSpaceAsync(space);
-        if (space == Space.Personal && CurrentPath == "overview")
+        if ((space == Space.Personal && CurrentPath == "overview") || (space == Space.Work && CurrentPath == "spending"))
         {
             Nav.NavigateTo("");
         }
