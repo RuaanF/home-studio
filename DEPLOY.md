@@ -31,11 +31,29 @@ Railway sets `PORT`; the API listens on it.
    firebase deploy --only hosting
    ```
 
+   This still works for a deploy by hand. Pushes to `master` now deploy by themselves, see section 4.
+
 3. In the Firebase console, under **Authentication > Settings > Authorized domains**, make sure the Hosting domains (`homestudio-9116e.web.app` and `homestudio-9116e.firebaseapp.com`) and any custom domain are listed, and that Google is enabled as a sign-in provider.
 
 ## 3. Try it
 
 Open the Hosting address, go to **Login** and sign in with Google. The first sign-in with an allowed, verified email creates your user, and the page shows "Logged in!". Any other account gets a 403.
+
+## 4. Deploy from GitHub, no PC needed
+
+Merging into `master` (from a phone too) deploys both halves:
+
+- **API:** Railway rebuilds when the branch its service watches changes. In Railway, open the API service, then **Settings > Source**, and check that the branch is `master`.
+- **Front end:** the workflow `.github/workflows/deploy-client.yml` publishes `HomeStudio.Client` and deploys it to Firebase Hosting on every push to `master`. You can also run it by hand from the repo's **Actions** tab (**Deploy front end > Run workflow**).
+
+One-time setup, so the workflow can sign in to Firebase:
+
+1. In the Google Cloud console for project `homestudio-9116e`, go to **IAM & Admin > Service accounts > Create service account**. Name it `github-deploy` and give it the roles **Firebase Hosting Admin** and **API Keys Viewer**.
+2. Open the new account, then **Keys > Add key > Create new key > JSON**. A JSON file downloads.
+3. In GitHub, open the repo's **Settings > Secrets and variables > Actions > New repository secret**. Name it exactly `FIREBASE_SERVICE_ACCOUNT_HOMESTUDIO_9116E` and paste the whole JSON file as the value.
+4. Delete the downloaded JSON file. Never commit it (key files named `homestudio-9116e-*.json` are gitignored as a safety net).
+
+(Running `firebase init hosting:github` makes the same secret with the same name. If you go that way, don't commit the workflow files it writes; this repo already has its own.)
 
 ## Logs
 
