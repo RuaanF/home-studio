@@ -1,0 +1,16 @@
+.toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    z-index: 40;
+    padding: 10px 16px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 13px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    animation: hs-toast-in 0.18s ease-out;
+}
+@keyframes hs-toast-in { from { opacity: 0; transform: translate(-50%, 6px); } }

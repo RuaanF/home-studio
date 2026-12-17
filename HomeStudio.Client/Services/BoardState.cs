@@ -23,7 +23,14 @@ public class BoardState(HttpClient http, IJSRuntime js)
     public bool OnlyMine { get; private set; }
     public bool HasShared => Projects.Any(p => p.Shared);
     public bool Loaded { get; private set; }
+
+    /// <summary>True while the board is being fetched (first load and switching space).</summary>
+    public bool Loading { get; private set; }
     public string? Error { get; private set; }
+
+    /// <summary>A short "it worked" line (Card deleted, Project renamed). Clears itself after a few seconds.</summary>
+    public string? Notice { get; private set; }
+    private int _noticeVersion;
 
     public event Action? Changed;
 
@@ -76,6 +83,8 @@ public class BoardState(HttpClient http, IJSRuntime js)
 
     public async Task LoadAsync()
     {
+        Loading = true;
+        Changed?.Invoke();
         await Run(async () =>
         {
             // Projects first: the first call adds the starting projects.
@@ -87,6 +96,8 @@ public class BoardState(HttpClient http, IJSRuntime js)
             }
             Loaded = true;
         });
+        Loading = false;
+        Changed?.Invoke();
     }
 
     public IEnumerable<CardDto> Visible => Cards
@@ -101,16 +112,26 @@ public class BoardState(HttpClient http, IJSRuntime js)
 
     public ProjectDto? ProjectOf(CardDto card) => Projects.FirstOrDefault(p => p.Id == card.ProjectId);
 
+    /// <summary>Adds a card. With a project filter on, the card goes to that project unless the text says #another.</summary>
     public async Task<bool> AddCardAsync(BoardColumn column, string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return false;
         var today = DateOnly.FromDateTime(DateTime.Now);
+        var filter = ProjectFilter;
         return await Run(async () =>
         {
-            var response = await http.PostAsJsonAsync("api/cards", new CreateCardRequest(Space, column, text.Trim(), today));
-            response.EnsureSuccessStatusCode();
+            var response = await http.PostAsJsonAsync("api/cards", new CreateCardRequest(Space, column, text.Trim(), today, filter));
+            await EnsureOk(response);
             var card = await response.Content.ReadFromJsonAsync<CardDto>();
-            if (card != null) Cards.Add(card);
+            if (card == null) return;
+            Cards.Add(card);
+            // The card went somewhere the filter hides: say where, so it doesn't look lost.
+            if (filter != null && card.ProjectId != filter)
+            {
+                Notify(card.ProjectId is { } id && Projects.FirstOrDefault(p => p.Id == id) is { } other
+                    ? $"Added to {other.Name}"
+                    : "Added with no project");
+            }
         });
     }
 
@@ -140,7 +161,7 @@ public class BoardState(HttpClient http, IJSRuntime js)
         var ok = await Run(async () =>
         {
             var response = await http.PutAsJsonAsync($"api/cards/{cardId}/move", new MoveCardRequest(column, position));
-            response.EnsureSuccessStatusCode();
+            await EnsureOk(response);
         });
         if (!ok) await LoadAsync();
     }
@@ -150,7 +171,7 @@ public class BoardState(HttpClient http, IJSRuntime js)
         return await Run(async () =>
         {
             var response = await http.PutAsJsonAsync($"api/cards/{cardId}", request);
-            response.EnsureSuccessStatusCode();
+            await EnsureOk(response);
             var card = await response.Content.ReadFromJsonAsync<CardDto>();
             if (card != null) Replace(card);
         });
@@ -161,8 +182,9 @@ public class BoardState(HttpClient http, IJSRuntime js)
         return await Run(async () =>
         {
             var response = await http.DeleteAsync($"api/cards/{cardId}");
-            response.EnsureSuccessStatusCode();
+            await EnsureOk(response);
             Cards.RemoveAll(c => c.Id == cardId);
+            Notify("Card deleted");
         });
     }
 
@@ -172,9 +194,55 @@ public class BoardState(HttpClient http, IJSRuntime js)
         return await Run(async () =>
         {
             var response = await http.PostAsJsonAsync("api/projects", new CreateProjectRequest(Space, name.Trim(), null));
-            response.EnsureSuccessStatusCode();
+            await EnsureOk(response);
             var project = await response.Content.ReadFromJsonAsync<ProjectDto>();
             if (project != null) Projects.Add(project);
+        });
+    }
+
+    public async Task<bool> UpdateProjectAsync(Guid projectId, string name, string colour)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        return await Run(async () =>
+        {
+            var response = await http.PutAsJsonAsync($"api/projects/{projectId}", new UpdateProjectRequest(name.Trim(), colour));
+            await EnsureOk(response);
+            var project = await response.Content.ReadFromJsonAsync<ProjectDto>();
+            if (project == null) return;
+            var i = Projects.FindIndex(p => p.Id == project.Id);
+            if (i >= 0) Projects[i] = project;
+        });
+    }
+
+    /// <summary>Removes a project. Its cards stay, with no project.</summary>
+    public async Task<bool> RemoveProjectAsync(Guid projectId)
+    {
+        return await Run(async () =>
+        {
+            var response = await http.DeleteAsync($"api/projects/{projectId}");
+            await EnsureOk(response);
+            var name = Projects.FirstOrDefault(p => p.Id == projectId)?.Name ?? "Project";
+            Projects.RemoveAll(p => p.Id == projectId);
+            for (var i = 0; i < Cards.Count; i++)
+            {
+                if (Cards[i].ProjectId == projectId) Cards[i] = Cards[i] with { ProjectId = null, AssigneeId = null };
+            }
+            if (ProjectFilter == projectId) ProjectFilter = null;
+            Notify($"{name} removed");
+        });
+    }
+
+    /// <summary>Shows a short confirmation that clears itself.</summary>
+    public void Notify(string text)
+    {
+        Notice = text;
+        var version = ++_noticeVersion;
+        Changed?.Invoke();
+        _ = Task.Delay(2500).ContinueWith(_ =>
+        {
+            if (version != _noticeVersion) return;
+            Notice = null;
+            Changed?.Invoke();
         });
     }
 
@@ -201,12 +269,37 @@ public class BoardState(HttpClient http, IJSRuntime js)
         }
         catch (HttpRequestException ex)
         {
-            Error = ex.StatusCode == null ? "Can't reach the server." : $"That didn't save ({(int)ex.StatusCode}).";
+            Error = ErrorText(ex);
             return false;
         }
         finally
         {
             Changed?.Invoke();
         }
+    }
+
+    /// <summary>The server's own reason (for example "Name must be 1 to 80 characters.") when it gives one.</summary>
+    internal static async Task EnsureOk(HttpResponseMessage response)
+    {
+        if (response.IsSuccessStatusCode) return;
+        var text = "";
+        try { text = (await response.Content.ReadAsStringAsync()).Trim(); } catch (HttpRequestException) { }
+        // Short plain-text reasons only; JSON problem details fall back to the status code.
+        var reason = text.Length is > 0 and <= 200 && !text.StartsWith('{') ? text.Trim('"') : null;
+        throw new HttpRequestException(reason ?? "", null, response.StatusCode);
+    }
+
+    internal static string ErrorText(HttpRequestException ex)
+    {
+        if (ex.StatusCode == null) return "Can't reach the server. Check your connection and try again.";
+        if (ex.StatusCode == System.Net.HttpStatusCode.BadRequest && !string.IsNullOrEmpty(ex.Message) && !ex.Message.StartsWith("Response status code"))
+            return ex.Message;
+        return ex.StatusCode switch
+        {
+            System.Net.HttpStatusCode.NotFound => "That's gone. Someone may have deleted it; reload to catch up.",
+            System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden => "You're signed out. Sign in again and retry.",
+            System.Net.HttpStatusCode.TooManyRequests => "Too many changes at once. Wait a moment and retry.",
+            _ => $"That didn't save ({(int)ex.StatusCode}). Try again."
+        };
     }
 }

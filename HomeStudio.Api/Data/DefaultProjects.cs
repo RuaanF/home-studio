@@ -19,10 +19,10 @@ public static class DefaultProjects
         (Space.Work, "HomeStudio", "#2DD4BF"),
     ];
 
-    /// <summary>Later family members get no business projects, and no private Family project when a shared one exists.</summary>
-    public static IEnumerable<Project> For(Guid userId, bool firstUser = true, bool sharedFamilyExists = false) =>
+    /// <summary>Later family members get no business projects, and no private copy of a shared project (Family, Home) that already exists.</summary>
+    public static IEnumerable<Project> For(Guid userId, bool firstUser = true, IReadOnlyCollection<string>? sharedNames = null) =>
         All.Where(p => firstUser || p.Space == Space.Personal)
-           .Where(p => !(sharedFamilyExists && p.Name == Family.ProjectName))
+           .Where(p => !(p.Space == Space.Personal && (sharedNames?.Contains(p.Name) ?? false)))
            .Select((p, i) => new Project
         {
             Id = Guid.NewGuid(),

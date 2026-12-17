@@ -1,23 +1,28 @@
+@implements IDisposable
 @inject BoardState Board
 
 <div class="panel-backdrop" @onclick="CloseAsync"></div>
 <aside class="panel">
     <div class="panel-head">
-        <select class="field-inline" value="@Card.Column" @onchange="ChangeColumn">
+        <select class="field-inline" value="@Card.Column" @onchange="ChangeColumn" aria-label="Column">
             @foreach (var column in Enum.GetValues<BoardColumn>())
             {
                 <option value="@column">@column.Label()</option>
             }
         </select>
-        <button class="link" @onclick="CloseAsync">Close</button>
+        <div class="panel-head-right">
+            <SaveState State="Status" Reason="@StatusReason" />
+            <button class="link" @onclick="CloseAsync">Close</button>
+        </div>
     </div>
 
-    <input class="panel-title" @bind="_title" @bind:event="oninput" @onkeydown="TitleKey" />
+    <input class="panel-title" placeholder="Card title" aria-label="Title" @bind="_title" @bind:event="oninput" @bind:after="SaveSoon"
+           @onkeydown="TitleKey" @onblur="SaveAsync" />
 
     <div class="field-row">
         <label>
             <span>Project</span>
-            <select @bind="_projectId">
+            <select @bind="_projectId" @bind:after="SaveAsync">
                 <option value="">None</option>
                 @foreach (var project in Projects)
                 {
@@ -27,7 +32,7 @@
         </label>
         <label>
             <span>Due</span>
-            <input type="date" @bind="_due" />
+            <input type="date" @bind="_due" @bind:after="SaveAsync" />
         </label>
     </div>
 
@@ -35,7 +40,7 @@
     {
         <label class="field">
             <span>For</span>
-            <select @bind="_assigneeId">
+            <select @bind="_assigneeId" @bind:after="SaveAsync">
                 <option value="">Anyone</option>
                 @foreach (var member in Board.Members)
                 {
@@ -47,21 +52,21 @@
 
     <label class="field">
         <span>Notes</span>
-        <textarea rows="10" placeholder="Anything worth remembering" @bind="_notes" @bind:event="oninput"></textarea>
+        <textarea rows="10" placeholder="Anything worth remembering" @bind="_notes" @bind:event="oninput" @bind:after="SaveSoon" @onblur="SaveAsync"></textarea>
     </label>
 
     <div class="panel-actions">
-        <button class="btn btn-accent" disabled="@(!Dirty)" @onclick="Save">Save</button>
-        @if (_confirmDelete)
-        {
-            <button class="btn btn-danger" @onclick="Delete">Delete for good</button>
-        }
-        else
-        {
-            <button class="btn" @onclick="() => _confirmDelete = true">Delete</button>
-        }
+        <span class="muted small">Changes save as you go.</span>
+        <button class="btn btn-delete" disabled="@_deleting" @onclick="() => _confirmDelete = true">Delete</button>
     </div>
 </aside>
+
+@if (_confirmDelete)
+{
+    <ConfirmDialog Title="Delete this card for good?" Busy="_deleting" OnConfirm="Delete" OnCancel="() => _confirmDelete = false">
+        <p>“@Card.Title” will be gone from the board and any wiki page it's linked to. This can't be undone.</p>
+    </ConfirmDialog>
+}
 
 @code {
     [Parameter, EditorRequired] public CardDto Card { get; set; } = default!;
@@ -74,7 +79,14 @@
     private DateOnly? _due;
     private string _projectId = "";
     private string _assigneeId = "";
+
     private bool _confirmDelete;
+    private bool _deleting;
+    private bool _saving;
+    private bool _saveAgain;
+    private bool _savedOnce;
+    private string? _failed;
+    private CancellationTokenSource? _typing;
 
     private Guid? ProjectId => Guid.TryParse(_projectId, out var id) ? id : null;
     private Guid? AssigneeId => Guid.TryParse(_assigneeId, out var id) && Projects.Any(p => p.Id == ProjectId && p.Shared) ? id : null;
@@ -82,6 +94,16 @@
     private bool Dirty =>
         _title.Trim() != Card.Title || (_notes ?? "") != (Card.Notes ?? "") || _due != Card.DueDate || ProjectId != Card.ProjectId
         || AssigneeId != Card.AssigneeId;
+
+    private SaveStatus Status =>
+        _saving ? SaveStatus.Saving
+        : Dirty && string.IsNullOrWhiteSpace(_title) ? SaveStatus.Failed
+        : _failed != null ? SaveStatus.Failed
+        : Dirty ? SaveStatus.Unsaved
+        : _savedOnce ? SaveStatus.Saved
+        : SaveStatus.Idle;
+
+    private string? StatusReason => Dirty && string.IsNullOrWhiteSpace(_title) ? "add a title" : _failed;
 
     protected override void OnParametersSet()
     {
@@ -94,27 +116,89 @@
         _projectId = Card.ProjectId?.ToString() ?? "";
         _assigneeId = Card.AssigneeId?.ToString() ?? "";
         _confirmDelete = false;
+        _savedOnce = false;
+        _failed = null;
     }
 
-    /// <summary>Closing keeps any edits: they are saved first.</summary>
+    /// <summary>Escape: closes the delete question first, then the panel.</summary>
+    public async Task EscapeAsync()
+    {
+        if (_deleting) return;
+        if (_confirmDelete)
+        {
+            _confirmDelete = false;
+            StateHasChanged();
+            return;
+        }
+        await CloseAsync();
+    }
+
+    /// <summary>Closing keeps any edits: they are saved first. If that save fails, the panel stays open.</summary>
     public async Task CloseAsync()
     {
+        if (_deleting) return;
         if (Dirty && !string.IsNullOrWhiteSpace(_title))
         {
-            await Save();
+            await SaveAsync();
+            if (_failed != null) return;
         }
         await OnClose.InvokeAsync();
     }
 
-    private async Task Save()
+    // Saves whatever changed. Changes made while a save is running go in one more save after it.
+    private async Task SaveAsync()
     {
-        if (string.IsNullOrWhiteSpace(_title)) return;
-        await Board.SaveAsync(Card.Id, new UpdateCardRequest(_title.Trim(), _notes, _due, ProjectId, AssigneeId));
+        if (!Dirty || string.IsNullOrWhiteSpace(_title)) return;
+        if (_saving)
+        {
+            _saveAgain = true;
+            return;
+        }
+
+        _saving = true;
+        _failed = null;
+        try
+        {
+            do
+            {
+                _saveAgain = false;
+                var request = new UpdateCardRequest(_title.Trim(), _notes, _due, ProjectId, AssigneeId);
+                if (!await Board.SaveAsync(Card.Id, request))
+                {
+                    _failed = Board.Error ?? "try again";
+                    break;
+                }
+                _savedOnce = true;
+            } while (_saveAgain && Dirty);
+        }
+        finally
+        {
+            _saving = false;
+        }
     }
+
+    // Typing saves a moment after you stop, so nothing waits on a click.
+    private async Task SaveSoon()
+    {
+        _typing?.Cancel();
+        var typing = _typing = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(1200, typing.Token);
+        }
+        catch (TaskCanceledException)
+        {
+            return;
+        }
+        await SaveAsync();
+        StateHasChanged();
+    }
+
+    public void Dispose() => _typing?.Cancel();
 
     private async Task TitleKey(KeyboardEventArgs e)
     {
-        if (e.Key == "Enter") await Save();
+        if (e.Key == "Enter") await SaveAsync();
     }
 
     private async Task ChangeColumn(ChangeEventArgs e)
@@ -127,9 +211,17 @@
 
     private async Task Delete()
     {
-        if (await Board.DeleteAsync(Card.Id))
+        _deleting = true;
+        var ok = await Board.DeleteAsync(Card.Id);
+        _deleting = false;
+        _confirmDelete = false;
+        if (ok)
         {
             await OnClose.InvokeAsync();
+        }
+        else
+        {
+            _failed = Board.Error ?? "try again";
         }
     }
 }

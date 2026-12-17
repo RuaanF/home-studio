@@ -14,4 +14,10 @@ public class Project
 
     /// <summary>Seen and edited by everyone who can sign in (the Family project).</summary>
     public bool Shared { get; set; }
+
+    /// <summary>
+    /// Which built-in shared project this is ("family" or "home"), so it stays the same project
+    /// after a rename. Null for everything else.
+    /// </summary>
+    public string? SharedKey { get; set; }
 }
