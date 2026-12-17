@@ -69,9 +69,49 @@
                     <span class="weather-temp">@Math.Round(_weather.TempC)°</span>
                     <span>
                         <span class="row-title">@_weather.Summary</span>
-                        <span class="muted small">Wind @Math.Round(_weather.WindKmh) km/h</span>
+                        @if (_weather.Sunset is { } sunset)
+                        {
+                            <span class="muted small">Sunset @sunset.ToString("HH:mm", Culture)</span>
+                        }
                     </span>
                 </div>
+                <div class="sea">
+                    <span class="sea-stat">
+                        <span class="muted small">Wind</span>
+                        <span>@Wind(_weather)</span>
+                        @if (_weather.WindGustKmh is { } gust)
+                        {
+                            <span class="muted small">Gusts @Math.Round(gust) km/h</span>
+                        }
+                    </span>
+                    @if (_weather.Sea is { } sea)
+                    {
+                        <span class="sea-stat">
+                            <span class="muted small">Swell</span>
+                            <span>@Swell(sea)</span>
+                            <span class="muted small">@SwellDetail(sea)</span>
+                        </span>
+                        <span class="sea-stat">
+                            <span class="muted small">Water</span>
+                            <span>@(sea.WaterC is { } water ? Math.Round(water) + "°" : "–")</span>
+                        </span>
+                        <span class="sea-stat">
+                            <span class="muted small">Tides</span>
+                            @if (sea.Tides.Count == 0)
+                            {
+                                <span>–</span>
+                            }
+                            @foreach (var tide in sea.Tides)
+                            {
+                                <span>@(tide.High ? "High" : "Low") @TideTime(tide)</span>
+                            }
+                        </span>
+                    }
+                </div>
+                @if (_weather.Sea == null)
+                {
+                    <p class="muted small">Sea conditions aren't available right now.</p>
+                }
                 <div class="weather-days">
                     @foreach (var day in _weather.Days)
                     {
@@ -126,6 +166,35 @@
 
 @code {
     private static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.InvariantCulture;
+
+    // "SE 25 km/h": the compass point is where the wind blows from.
+    private static string Wind(WeatherDto w) =>
+        (w.WindFromDeg is { } dir ? WeatherCodes.Compass(dir) + " " : "") + Math.Round(w.WindKmh) + " km/h";
+
+    // "1.8 m · 12 s": swell height and the seconds between sets.
+    private static string Swell(SeaDto sea)
+    {
+        if (sea.SwellM is not { } height) return "–";
+        var text = height.ToString("0.0", Culture) + " m";
+        return sea.SwellPeriodS is { } period ? text + " · " + Math.Round(period) + " s" : text;
+    }
+
+    // "From SW · Waves 2.1 m": waves are swell and local wind chop together.
+    private static string SwellDetail(SeaDto sea)
+    {
+        var parts = new List<string>();
+        if (sea.SwellFromDeg is { } dir) parts.Add("From " + WeatherCodes.Compass(dir));
+        if (sea.WaveM is { } wave) parts.Add("Waves " + wave.ToString("0.0", Culture) + " m");
+        return string.Join(" · ", parts);
+    }
+
+    // A tide later today shows just the time; tomorrow's gets the day in front.
+    private static string TideTime(TideDto tide)
+    {
+        var day = DateOnly.FromDateTime(tide.At);
+        var time = tide.At.ToString("HH:mm", Culture);
+        return day == Dates.Today ? time : $"{Dates.Friendly(day)} {time}";
+    }
 
     private TodayFocus? _focus;
     private bool _focusFailed;

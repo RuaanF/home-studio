@@ -44,7 +44,9 @@ public class CardsController(AppDbContext db) : ControllerBase
         var members = await Family.MembersAsync(db, userId.Value);
 
         var parsed = QuickAdd.Parse(request.Text, projects, request.Today, members);
-        var shared = projects.Any(p => p.Id == parsed.ProjectId && p.Shared);
+        // No #project in the text: use the project the board is filtered to, if it's one of theirs.
+        var projectId = parsed.ProjectId ?? projects.FirstOrDefault(p => p.Id == request.ProjectId)?.Id;
+        var shared = projects.Any(p => p.Id == projectId && p.Shared);
         if (parsed.Title.Length == 0 || parsed.Title.Length > 300) return BadRequest("Title must be 1 to 300 characters.");
 
         var top = await db.VisibleCards(userId.Value)
@@ -57,7 +59,7 @@ public class CardsController(AppDbContext db) : ControllerBase
             Id = Guid.NewGuid(),
             UserId = userId.Value,
             Space = request.Space,
-            ProjectId = parsed.ProjectId,
+            ProjectId = projectId,
             Column = request.Column,
             Title = parsed.Title,
             DueDate = parsed.DueDate,

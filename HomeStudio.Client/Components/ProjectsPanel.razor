@@ -1,0 +1,174 @@
+@* Rename, recolour, add and remove the current space's projects. *@
+@inject BoardState Board
+@inject IJSRuntime JS
+
+<div class="panel-backdrop" @onclick="CloseAsync"></div>
+<aside class="panel projects-panel" aria-label="Edit projects">
+    <div class="panel-head">
+        <h2>@Board.Space projects</h2>
+        <div class="panel-head-right">
+            <SaveState State="_status" Reason="@_reason" />
+            <button class="link" @onclick="CloseAsync">Close</button>
+        </div>
+    </div>
+    <p class="muted small">Renames and colours save as you go. Shared projects are seen and edited by everyone in the family.</p>
+
+    <ul class="project-list">
+        @foreach (var project in Board.Projects)
+        {
+            var id = project.Id;
+            <li class="project-row">
+                <button class="swatch" style="background:@Colour(project)" title="Change colour" aria-label="Change colour of @project.Name"
+                        @onclick="() => _picking = _picking == id ? null : id"></button>
+                <input class="project-name" value="@Name(project)" aria-label="Project name" maxlength="80"
+                       @oninput="e => _names[id] = e.Value?.ToString() ?? string.Empty"
+                       @onblur="() => SaveAsync(project)"
+                       @onkeydown="e => NameKey(e, project)" />
+                @if (project.Shared)
+                {
+                    <span class="shared-pill" title="Shared with your family, so it can't be removed">shared</span>
+                }
+                else
+                {
+                    <button class="btn btn-remove" @onclick="() => _removing = project">Remove</button>
+                }
+            </li>
+            @if (_picking == id)
+            {
+                <li class="palette">
+                    @foreach (var colour in ProjectColours.All)
+                    {
+                        <button class="swatch @(colour == Colour(project) ? "on" : "")" style="background:@colour" aria-label="Colour @colour"
+                                @onclick="() => PickColour(project, colour)"></button>
+                    }
+                </li>
+            }
+        }
+    </ul>
+
+    <div class="add-project">
+        <input id="hs-panel-new-project" placeholder="New project name" maxlength="80" @bind="_newName" @bind:event="oninput" @onkeydown="AddKey" />
+        <button class="btn btn-accent" disabled="@(_adding || string.IsNullOrWhiteSpace(_newName))" @onclick="AddAsync">
+            @if (_adding) { <Spinner Small="true" /> } Add
+        </button>
+    </div>
+</aside>
+
+@if (_removing is { } removing)
+{
+    var count = Board.Cards.Count(c => c.ProjectId == removing.Id);
+    <ConfirmDialog Title="@($"Remove {removing.Name}?")" ConfirmText="Remove project" BusyText="Removing…" Busy="_busyRemove"
+                   OnConfirm="RemoveAsync" OnCancel="() => _removing = null">
+        <p>
+            @(count == 0 ? "It has no cards on the board." : count == 1 ? "Its 1 card stays on your board with no project." : $"Its {count} cards stay on your board with no project.")
+            The project itself can't be brought back.
+        </p>
+    </ConfirmDialog>
+}
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private readonly Dictionary<Guid, string> _names = [];
+    private readonly Dictionary<Guid, string> _colours = [];
+    private Guid? _picking;
+    private ProjectDto? _removing;
+    private bool _busyRemove;
+    private string _newName = "";
+    private bool _adding;
+    private SaveStatus _status;
+    private string? _reason;
+
+    private string Name(ProjectDto p) => _names.TryGetValue(p.Id, out var n) ? n : p.Name;
+    private string Colour(ProjectDto p) => _colours.TryGetValue(p.Id, out var c) ? c : p.Colour;
+
+    /// <summary>Escape: closes the remove question or colour picker first, then the panel.</summary>
+    public async Task EscapeAsync()
+    {
+        if (_busyRemove) return;
+        if (_removing != null) _removing = null;
+        else if (_picking != null) _picking = null;
+        else
+        {
+            await CloseAsync();
+            return;
+        }
+        StateHasChanged();
+    }
+
+    private async Task CloseAsync()
+    {
+        foreach (var project in Board.Projects.ToList()) await SaveAsync(project);
+        if (_status != SaveStatus.Failed) await OnClose.InvokeAsync();
+    }
+
+    private async Task NameKey(KeyboardEventArgs e, ProjectDto project)
+    {
+        if (e.Key == "Enter") await SaveAsync(project);
+    }
+
+    private async Task PickColour(ProjectDto project, string colour)
+    {
+        _colours[project.Id] = colour;
+        _picking = null;
+        await SaveAsync(project);
+    }
+
+    private async Task SaveAsync(ProjectDto project)
+    {
+        var current = Board.Projects.FirstOrDefault(p => p.Id == project.Id);
+        if (current == null) return;
+        var name = Name(current).Trim();
+        var colour = Colour(current);
+        if (name == current.Name && colour == current.Colour) return;
+        if (name.Length == 0)
+        {
+            _status = SaveStatus.Failed;
+            _reason = "a project needs a name";
+            return;
+        }
+
+        _status = SaveStatus.Saving;
+        _reason = null;
+        if (await Board.UpdateProjectAsync(current.Id, name, colour))
+        {
+            _names.Remove(current.Id);
+            _colours.Remove(current.Id);
+            _status = SaveStatus.Saved;
+        }
+        else
+        {
+            _status = SaveStatus.Failed;
+            _reason = Board.Error;
+        }
+    }
+
+    private async Task AddKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await AddAsync();
+    }
+
+    private async Task AddAsync()
+    {
+        if (_adding || string.IsNullOrWhiteSpace(_newName)) return;
+        _adding = true;
+        if (await Board.AddProjectAsync(_newName)) _newName = "";
+        _adding = false;
+        await JS.InvokeVoidAsync("hs.focus", "hs-panel-new-project");
+    }
+
+    private async Task RemoveAsync()
+    {
+        if (_removing == null) return;
+        _busyRemove = true;
+        var ok = await Board.RemoveProjectAsync(_removing.Id);
+        _busyRemove = false;
+        if (ok) _removing = null;
+        else
+        {
+            _removing = null;
+            _status = SaveStatus.Failed;
+            _reason = Board.Error;
+        }
+    }
+}

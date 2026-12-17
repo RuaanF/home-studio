@@ -1,0 +1,16 @@
+@* The short "it worked" line from BoardState.Notify, at the bottom of the page. *@
+@implements IDisposable
+@inject BoardState Board
+
+@if (Board.Notice != null)
+{
+    <div class="toast" role="status" aria-live="polite">@Board.Notice</div>
+}
+
+@code {
+    protected override void OnInitialized() => Board.Changed += OnChanged;
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Board.Changed -= OnChanged;
+}

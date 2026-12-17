@@ -93,6 +93,7 @@
 
             <div class="wiki-meta">
                 <span class="muted">Edited @Ago(_page.UpdatedAt)</span>
+                <SaveState State="SaveStatusNow" Reason="@_saveFailed" />
                 @if (_page.Template != null)
                 {
                     <span class="tag">Template: @_page.Template</span>
@@ -118,14 +119,7 @@
                             }
                         </select>
                     </label>
-                    @if (_confirmDelete)
-                    {
-                        <button class="btn btn-danger" @onclick="DeletePage">Delete for good</button>
-                    }
-                    else
-                    {
-                        <button class="btn" @onclick="() => _confirmDelete = true">Delete page</button>
-                    }
+                    <button class="btn" @onclick="() => _confirmDelete = true">Delete page</button>
                 </div>
             }
             else
@@ -167,6 +161,15 @@
     </aside>
 </div>
 
+<Toast />
+
+@if (_confirmDelete && _page != null)
+{
+    <ConfirmDialog Title="Delete this page for good?" Busy="_deleting" OnConfirm="DeletePage" OnCancel="() => _confirmDelete = false">
+        <p>“@_page.Title” will be deleted. Cards linked to it stay on the board. This can't be undone.</p>
+    </ConfirmDialog>
+}
+
 @code {
     [Parameter] public Guid? Id { get; set; }
 
@@ -178,6 +181,10 @@
     private string _title = "";
     private string _body = "";
     private bool _confirmDelete;
+    private bool _deleting;
+    private bool _saving;
+    private bool _savedOnce;
+    private string? _saveFailed;
     private string _search = "";
     private string? _error;
 
@@ -197,7 +204,28 @@
         ? []
         : Board.Cards.Where(c => _page.LinkedCardIds.Contains(c.Id)).OrderBy(c => c.Column).ThenBy(c => c.Position).ToList();
 
-    protected override void OnInitialized() => Board.Changed += OnBoardChanged;
+    private SaveStatus SaveStatusNow =>
+        !_editing && !_saving && _saveFailed == null ? (_savedOnce ? SaveStatus.Saved : SaveStatus.Idle)
+        : _saving ? SaveStatus.Saving
+        : _saveFailed != null ? SaveStatus.Failed
+        : _page != null && (_title.Trim() != _page.Title || _body != _page.Body) ? SaveStatus.Unsaved
+        : _savedOnce ? SaveStatus.Saved
+        : SaveStatus.Idle;
+
+    protected override void OnInitialized()
+    {
+        Board.Changed += OnBoardChanged;
+        Board.Key += OnKey;
+    }
+
+    private void OnKey(string key)
+    {
+        if (key == "Escape" && _confirmDelete && !_deleting)
+        {
+            _confirmDelete = false;
+            InvokeAsync(StateHasChanged);
+        }
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -239,6 +267,8 @@
 
     private void Show(WikiPageDto? page)
     {
+        _savedOnce = false;
+        _saveFailed = null;
         _page = page;
         _title = page?.Title ?? "";
         _body = page?.Body ?? "";
@@ -256,7 +286,9 @@
     private async Task Save(Guid? parentId)
     {
         var page = _page!;
-        await Run(async () =>
+        _saving = true;
+        _saveFailed = null;
+        var ok = await Run(async () =>
         {
             var response = await Http.PutAsJsonAsync($"api/wiki/{page.Id}", new UpdateWikiPageRequest(_title.Trim(), _body, parentId));
             response.EnsureSuccessStatusCode();
@@ -266,6 +298,9 @@
             var i = _tree.FindIndex(p => p.Id == saved.Id);
             if (i >= 0) _tree[i] = _tree[i] with { Title = saved.Title, ParentId = saved.ParentId, UpdatedAt = saved.UpdatedAt };
         });
+        _saving = false;
+        if (ok) _savedOnce = true;
+        else _saveFailed = "see the message above";
     }
 
     private async Task Preview()
@@ -320,20 +355,24 @@
     {
         if (_page == null) return;
         var id = _page.Id;
+        var title = _page.Title;
+        _deleting = true;
         await Run(async () =>
         {
             var response = await Http.DeleteAsync($"api/wiki/{id}");
             if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
             {
                 _error = "Move or delete its sub-pages first.";
-                _confirmDelete = false;
                 return;
             }
-            response.EnsureSuccessStatusCode();
+            await BoardState.EnsureOk(response);
             _tree.RemoveAll(p => p.Id == id);
             _page = null;
+            Board.Notify($"Deleted “{title}”");
             Nav.NavigateTo("wiki");
         });
+        _deleting = false;
+        _confirmDelete = false;
     }
 
     private async Task CardKey(KeyboardEventArgs e)
@@ -414,7 +453,7 @@
         }
         catch (HttpRequestException ex)
         {
-            _error = ex.StatusCode == null ? "Can't reach the server." : $"That didn't save ({(int)ex.StatusCode}).";
+            _error = BoardState.ErrorText(ex);
             return false;
         }
     }
@@ -428,5 +467,9 @@
         }
     }
 
-    public void Dispose() => Board.Changed -= OnBoardChanged;
+    public void Dispose()
+    {
+        Board.Changed -= OnBoardChanged;
+        Board.Key -= OnKey;
+    }
 }
