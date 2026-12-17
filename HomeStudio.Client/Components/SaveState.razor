@@ -1,0 +1,25 @@
+@* "Saving…", "Saved" or "Not saved" beside something that saves by itself. *@
+<span class="save-state @Kind" role="status" aria-live="polite">
+    @switch (State)
+    {
+        case SaveStatus.Saving:
+            <Spinner Small="true" /><span>Saving…</span>
+            break;
+        case SaveStatus.Saved:
+            <span>✓ Saved</span>
+            break;
+        case SaveStatus.Unsaved:
+            <span>Unsaved changes</span>
+            break;
+        case SaveStatus.Failed:
+            <span>Not saved@(Reason == null ? "" : $": {Reason}")</span>
+            break;
+    }
+</span>
+
+@code {
+    [Parameter] public SaveStatus State { get; set; }
+    [Parameter] public string? Reason { get; set; }
+
+    private string Kind => State.ToString().ToLowerInvariant();
+}

@@ -8,7 +8,13 @@
 <header class="page-head">
     <div>
         <h1>Board</h1>
-        <p class="muted">@Board.Space · @Board.Visible.Count() cards</p>
+        <p class="muted">
+            @Board.Space · @Board.Visible.Count() cards
+            @if (Board.Loading && Board.Loaded)
+            {
+                <span class="refreshing"><Spinner Small="true" /> Loading…</span>
+            }
+        </p>
     </div>
     <div class="head-actions">
         <label class="search">
@@ -33,6 +39,7 @@
         <button class="chip chip-mine @(Board.OnlyMine ? "on" : "")" title="Hide Family cards that are for someone else"
                 @onclick="() => Board.SetOnlyMine(!Board.OnlyMine)">Only mine</button>
     }
+    <button class="chip chip-edit" title="Rename, recolour, add or remove projects" @onclick="() => _editProjects = true">Edit projects</button>
 </div>
 
 @if (Board.Error != null)
@@ -42,11 +49,18 @@
 
 @if (!Board.Loaded)
 {
-    <p class="muted">Loading…</p>
+    @if (Board.Loading || Board.Error == null)
+    {
+        <p class="muted loading-line"><Spinner /> Loading your board…</p>
+    }
+    else
+    {
+        <p class="muted">The board didn't load. <button class="link retry" @onclick="Board.LoadAsync">Try again</button></p>
+    }
 }
 else
 {
-    <div class="board">
+    <div class="board @(Board.Loading ? "is-loading" : "")">
         @foreach (var column in Enum.GetValues<BoardColumn>())
         {
             var cards = Board.InColumn(column).ToList();
@@ -69,7 +83,7 @@ else
 
                 @if (_addColumn == column)
                 {
-                    <input id="hs-add-@column" class="add-input" placeholder="Card title  #project !fri"
+                    <input id="hs-add-@column" class="add-input" placeholder="@AddPlaceholder"
                            @bind="_addText" @bind:event="oninput" @onkeydown="e => AddKey(e, column)" @onblur="CloseAdd" />
                 }
                 else
@@ -125,6 +139,13 @@ else
     <CardPanel @ref="_panel" Card="openCard" Projects="Board.Projects" OnClose="() => _open = null" />
 }
 
+@if (_editProjects)
+{
+    <ProjectsPanel @ref="_projectsPanel" OnClose="() => _editProjects = false" />
+}
+
+<Toast />
+
 @code {
     private Guid? _dragging;
     private BoardColumn? _overColumn;
@@ -133,6 +154,13 @@ else
     private bool _focusAdd;
     private Guid? _open;
     private CardPanel? _panel;
+    private bool _editProjects;
+    private ProjectsPanel? _projectsPanel;
+
+    // With a project filter on, new cards go to that project, so say so in the box.
+    private string AddPlaceholder => Board.ProjectFilter is { } id && Board.Projects.FirstOrDefault(p => p.Id == id) is { } project
+        ? $"Card title, goes to {project.Name}  !fri"
+        : "Card title  #project !fri";
 
     private CardDto? OpenCard => _open == null ? null : Board.Cards.FirstOrDefault(c => c.Id == _open);
 
@@ -157,13 +185,14 @@ else
 
     private void OnKey(string key) => InvokeAsync(async () =>
     {
-        if (key == "n" && _open == null)
+        if (key == "n" && _open == null && !_editProjects)
         {
             OpenAdd(BoardColumn.ThisWeek);
         }
         else if (key == "Escape")
         {
-            if (_open != null && _panel != null) await _panel.CloseAsync();
+            if (_editProjects && _projectsPanel != null) await _projectsPanel.EscapeAsync();
+            else if (_open != null && _panel != null) await _panel.EscapeAsync();
             else CloseAdd();
         }
         StateHasChanged();

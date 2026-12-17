@@ -1,0 +1,4 @@
+.panel-head-right { display: flex; align-items: center; gap: 14px; }
+.panel-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.btn-delete:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }
+.small { font-size: 12px; }

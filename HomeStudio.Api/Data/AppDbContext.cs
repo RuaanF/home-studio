@@ -21,6 +21,7 @@ public class AppDbContext : DbContext
         {
             e.Property(p => p.Name).HasMaxLength(80);
             e.Property(p => p.Colour).HasMaxLength(9);
+            e.Property(p => p.SharedKey).HasMaxLength(20);
             e.HasOne<User>().WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(p => new { p.UserId, p.Space });
         });

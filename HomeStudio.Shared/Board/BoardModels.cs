@@ -38,8 +38,11 @@ public record CardDto(
     public bool IsFor(Guid userId) => AssigneeId == userId || (AssigneeId == null && OwnerId == userId);
 }
 
-/// <summary>Quick add: Text may hold #project and !due tokens. Today is the caller's local date.</summary>
-public record CreateCardRequest(Space Space, BoardColumn Column, string Text, DateOnly Today);
+/// <summary>
+/// Quick add: Text may hold #project and !due tokens. Today is the caller's local date.
+/// ProjectId is where the card goes when the text has no #project token (the board's project filter).
+/// </summary>
+public record CreateCardRequest(Space Space, BoardColumn Column, string Text, DateOnly Today, Guid? ProjectId = null);
 
 /// <summary>AssigneeId only sticks on cards in a shared project.</summary>
 public record UpdateCardRequest(string Title, string? Notes, DateOnly? DueDate, Guid? ProjectId, Guid? AssigneeId = null);
@@ -47,6 +50,18 @@ public record UpdateCardRequest(string Title, string? Notes, DateOnly? DueDate, 
 public record MoveCardRequest(BoardColumn Column, decimal Position);
 
 public record CreateProjectRequest(Space Space, string Name, string? Colour);
+
+public record UpdateProjectRequest(string Name, string Colour);
+
+public static class ProjectColours
+{
+    /// <summary>The colours a project can have. New projects take the next one in turn.</summary>
+    public static readonly string[] All =
+        ["#60A5FA", "#F472B6", "#34D399", "#38BDF8", "#A78BFA", "#F59E0B", "#818CF8", "#2DD4BF", "#EF3B3B", "#94A3B8"];
+
+    public static bool IsValid(string colour) =>
+        colour.Length == 7 && colour[0] == '#' && colour[1..].All(Uri.IsHexDigit);
+}
 
 public static class BoardRules
 {

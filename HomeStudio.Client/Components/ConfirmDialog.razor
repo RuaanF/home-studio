@@ -1,0 +1,48 @@
+@* A small "are you sure?" box for things that can't be undone. The parent shows it, and closes it on Escape. *@
+<div class="confirm-backdrop" @onclick="Cancel"></div>
+<div class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="hs-confirm-title">
+    <h2 id="hs-confirm-title">@Title</h2>
+    <div class="confirm-body">@ChildContent</div>
+    <div class="confirm-actions">
+        <button id="hs-confirm-cancel" class="btn" disabled="@Busy" @onclick="Cancel">Cancel</button>
+        <button class="btn @(Danger ? "btn-danger-solid" : "btn-accent")" disabled="@Busy" @onclick="Confirm">
+            @if (Busy)
+            {
+                <Spinner Small="true" />@BusyText
+            }
+            else
+            {
+                @ConfirmText
+            }
+        </button>
+    </div>
+</div>
+
+@code {
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public string ConfirmText { get; set; } = "Delete for good";
+    [Parameter] public string BusyText { get; set; } = "Deleting…";
+    [Parameter] public bool Danger { get; set; } = true;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    // Cancel gets the focus, so a stray Enter doesn't delete anything.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await JS.InvokeVoidAsync("hs.focus", "hs-confirm-cancel");
+    }
+
+    private async Task Cancel()
+    {
+        if (!Busy) await OnCancel.InvokeAsync();
+    }
+
+    private async Task Confirm()
+    {
+        if (!Busy) await OnConfirm.InvokeAsync();
+    }
+}

@@ -17,7 +17,7 @@ namespace HomeStudio.Api.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -116,6 +116,10 @@ namespace HomeStudio.Api.Migrations
 
                     b.Property<bool>("Shared")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("SharedKey")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<int>("Space")
                         .HasColumnType("integer");
