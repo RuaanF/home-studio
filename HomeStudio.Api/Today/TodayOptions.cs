@@ -8,6 +8,10 @@ public class TodayOptions
     public double Longitude { get; set; } = 18.44194;
     public string TimeZone { get; set; } = "Africa/Johannesburg";
 
+    /// <summary>A point just off the beach for sea conditions. The marine model has nothing for points on land.</summary>
+    public double MarineLatitude { get; set; } = -33.73;
+    public double MarineLongitude { get; set; } = 18.40;
+
     /// <summary>TheSportsDB key. "123" is the free key: home games only, one result per call.</summary>
     public string SportsDbKey { get; set; } = "123";
     public List<TeamOption> Teams { get; set; } = [];

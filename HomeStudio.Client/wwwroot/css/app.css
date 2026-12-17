@@ -413,6 +413,8 @@ h2 { font-size: 16px; font-weight: 600; margin: 0; }
 .weather-now { display: flex; align-items: center; gap: 14px; }
 .weather-now > span:last-child { display: flex; flex-direction: column; gap: 2px; }
 .weather-temp { font-size: 38px; font-weight: 600; line-height: 1; }
+.sea { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 12px; }
+.sea-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 6px; background: var(--surface-2); font-size: 13px; border-left: 2px solid var(--personal); }
 .weather-days { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
 .weather-day { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 6px; background: var(--surface-2); font-size: 13px; }
 .fixture { display: flex; flex-direction: column; gap: 3px; padding: 10px 0; border-top: 1px solid var(--border); }
