@@ -85,10 +85,18 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 }
 
 /* Shell */
-.app { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
+.app { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; transition: grid-template-columns 0.15s ease; }
 
 .brand { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; }
-.brand-mark { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); }
+/* The app icon's house, drawn in the current space's colour. */
+.brand-mark {
+    width: 22px;
+    height: 22px;
+    flex: none;
+    background: var(--accent);
+    -webkit-mask: url(../brand-mark.svg) center / contain no-repeat;
+    mask: url(../brand-mark.svg) center / contain no-repeat;
+}
 
 .sidebar {
     position: sticky;
@@ -102,7 +110,38 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
     border-right: 1px solid var(--border);
     overflow-y: auto;
 }
-.sidebar .brand { padding: 0 4px; }
+.sidebar .brand { padding: 0 4px; min-width: 0; }
+.sidebar-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sidebar-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-muted);
+}
+.sidebar-toggle:hover { background: var(--surface-2); color: var(--text); }
+.short { display: none; }
+
+/* Collapsed sidebar: icons only, names on hover. Set on <html> by hs.toggleSidebar. */
+[data-sidebar="collapsed"] .app { grid-template-columns: 64px 1fr; }
+[data-sidebar="collapsed"] .sidebar { padding: 20px 10px; align-items: stretch; }
+[data-sidebar="collapsed"] .sidebar .label,
+[data-sidebar="collapsed"] .shared-tag,
+[data-sidebar="collapsed"] .nav-add,
+[data-sidebar="collapsed"] .nav-input,
+[data-sidebar="collapsed"] .who,
+[data-sidebar="collapsed"] .sidebar-foot .link { display: none; }
+[data-sidebar="collapsed"] .sidebar-top { flex-direction: column; gap: 12px; }
+[data-sidebar="collapsed"] .sidebar .brand { padding: 0; }
+[data-sidebar="collapsed"] .space-toggle { grid-template-columns: 1fr; gap: 2px; }
+[data-sidebar="collapsed"] .space-toggle .short { display: inline; }
+[data-sidebar="collapsed"] .nav-item { justify-content: center; padding: 0; }
+[data-sidebar="collapsed"] .nav-heading { height: 1px; padding: 0; margin: 0 8px; background: var(--border); font-size: 0; }
+[data-sidebar="collapsed"] .sidebar-foot { justify-content: center; padding: 0; }
 
 .space-toggle { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 8px; background: var(--bg); }
 .space-toggle button { height: 30px; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font-weight: 500; }
@@ -374,6 +413,8 @@ h2 { font-size: 16px; font-weight: 600; margin: 0; }
 .weather-now { display: flex; align-items: center; gap: 14px; }
 .weather-now > span:last-child { display: flex; flex-direction: column; gap: 2px; }
 .weather-temp { font-size: 38px; font-weight: 600; line-height: 1; }
+.sea { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 12px; }
+.sea-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 6px; background: var(--surface-2); font-size: 13px; border-left: 2px solid var(--personal); }
 .weather-days { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
 .weather-day { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 6px; background: var(--surface-2); font-size: 13px; }
 .fixture { display: flex; flex-direction: column; gap: 3px; padding: 10px 0; border-top: 1px solid var(--border); }
@@ -381,8 +422,14 @@ h2 { font-size: 16px; font-weight: 600; margin: 0; }
 
 /* Phone: one column of columns, sidebar on top. */
 @media (max-width: 900px) {
-    .app { grid-template-columns: 1fr; }
+    .app,
+    [data-sidebar="collapsed"] .app { grid-template-columns: 1fr; }
     .sidebar { position: static; height: auto; }
+    /* On a phone the sidebar sits on top, so collapsed leaves just the brand row. */
+    [data-sidebar="collapsed"] .sidebar { padding: 14px 16px; }
+    [data-sidebar="collapsed"] .sidebar > :not(.sidebar-top) { display: none; }
+    [data-sidebar="collapsed"] .sidebar-top { flex-direction: row; }
+    [data-sidebar="collapsed"] .sidebar .brand .label { display: inline; }
     .main { padding: 20px 16px; }
     .board { grid-template-columns: 1fr; }
     .overview-grid { grid-template-columns: 1fr; }
