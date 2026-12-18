@@ -1,0 +1,41 @@
+# Deploys the Blazor front end (HomeStudio.Client) to Firebase Hosting.
+# Runs on every push to master (so merging a PR into master ships it),
+# and can be started by hand from the Actions tab.
+# The API is not deployed here: Railway builds it from the Dockerfile itself.
+name: Deploy front end
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer push waits for the running one.
+concurrency:
+  group: deploy-client
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # Same output folder as a manual deploy: firebase.json serves publish/wwwroot.
+      - name: Publish client
+        working-directory: HomeStudio.Client
+        run: dotnet publish -c Release -o publish
+
+      - name: Deploy to Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HOMESTUDIO_9116E }}
+          projectId: homestudio-9116e
+          channelId: live
+          entryPoint: HomeStudio.Client
