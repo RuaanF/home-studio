@@ -94,6 +94,41 @@
             if (collapsed) root.dataset.sidebar = 'collapsed'; else delete root.dataset.sidebar;
             try { localStorage.setItem('hs.sidebar', collapsed ? 'collapsed' : 'open'); } catch { }
         },
+        // Saves a file the app built (the spending CSV export) to the device.
+        download: function (name, base64, type) {
+            const a = document.createElement('a');
+            a.href = 'data:' + type + ';base64,' + base64;
+            a.download = name;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        },
+        // Add purchase form: Enter moves to the next [data-nav] box, skipping a category that's
+        // already filled; Enter on the last box asks the page for a new line.
+        spendKeys: function (el, ref) {
+            if (!el) return;
+            el.addEventListener('keydown', e => {
+                if (e.key !== 'Enter' || e.isComposing) return;
+                const t = e.target;
+                if (!t.matches || !t.matches('[data-nav]')) return;
+                // No preventDefault: there's no form to submit, and Enter may be picking an autocomplete suggestion.
+                setTimeout(() => {
+                    // Let Blazor see the final value first, so a known item can fill its category and price.
+                    t.dispatchEvent(new Event('change', { bubbles: true }));
+                    setTimeout(() => {
+                        const list = [...el.querySelectorAll('[data-nav]')];
+                        for (let i = list.indexOf(t) + 1; i > 0 && i < list.length; i++) {
+                            const next = list[i];
+                            if (next.hasAttribute('data-skip-if-set') && next.value) continue;
+                            next.focus();
+                            if (next.select) next.select();
+                            return;
+                        }
+                        ref.invokeMethodAsync('AddLineFromKey');
+                    }, 80);
+                }, 0);
+            });
+        },
         // Shortcuts: n new card, w switch space, / search, [ sidebar, Escape close.
         keys: function (ref) {
             document.addEventListener('keydown', e => {

@@ -1,0 +1,709 @@
+@page "/spending"
+@implements IDisposable
+@using System.Globalization
+@using HomeStudio.Shared.Spending
+@inject BoardState Board
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<PageTitle>Spending · HomeStudio</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>Spending</h1>
+        <p class="muted">Shared with the family · @_setup.Items.Count items · @_setup.Shops.Count shops</p>
+    </div>
+    <div class="head-actions">
+        <button class="btn" disabled="@_exporting" @onclick="Export">@(_exporting ? "Exporting…" : "Export CSV")</button>
+        <button class="btn" @onclick="ToggleImport">Import from sheet</button>
+    </div>
+</header>
+
+@if (_error != null)
+{
+    <div class="error-bar">@_error <button class="link" @onclick="() => _error = null">Dismiss</button></div>
+}
+
+@if (_importOpen)
+{
+    <section class="box">
+        <div class="box-head"><h2>Import the Spending Tracker sheet</h2><button class="link" @onclick="ToggleImport">Close</button></div>
+        <p class="muted">
+            In Google Sheets, open the Spending Tracker tab and choose File › Download › Comma-separated values (.csv).
+            Pick that file here. You'll see what it found before anything is saved, and it only imports once.
+        </p>
+        <InputFile accept=".csv,text/csv" OnChange="PickImport" disabled="@_importBusy" />
+        @if (_importBusy)
+        {
+            <p class="loading-line"><Spinner Small="true" /> Reading the file…</p>
+        }
+        @if (_preview != null)
+        {
+            <div class="import-summary">
+                <p>
+                    <strong>@_preview.Purchases purchases</strong> (@_preview.Lines items, @Money(_preview.Total))
+                    @if (_preview.From != null)
+                    {
+                        <span> from @_preview.From.Value.ToString("d MMM yyyy", Culture) to @_preview.To!.Value.ToString("d MMM yyyy", Culture)</span>
+                    }
+                </p>
+                <p class="muted">
+                    New: @_preview.NewItems items, @_preview.NewShops shops, @_preview.NewCategories categories.
+                    @if (_preview.SkippedRows > 0)
+                    {
+                        <span> Skipped @_preview.SkippedRows rows (blank, totals or "NEW MONTH" markers).</span>
+                    }
+                </p>
+                @foreach (var note in _preview.Notes)
+                {
+                    <p class="muted small">@note</p>
+                }
+                @if (_preview.QtyExamples.Count > 0)
+                {
+                    <p class="muted small">Quantities read from the item text, for example:</p>
+                    <ul class="qty-examples small">
+                        @foreach (var example in _preview.QtyExamples)
+                        {
+                            <li>“@example.Text” → @example.Item, qty @Qty(example.Qty)</li>
+                        }
+                    </ul>
+                }
+                @if (_preview.DryRun)
+                {
+                    <div class="panel-actions">
+                        <button class="btn btn-accent" disabled="@_importBusy" @onclick="RunImport">Import @_preview.Purchases purchases</button>
+                        <button class="link" @onclick="() => _preview = null">Cancel</button>
+                    </div>
+                }
+                else
+                {
+                    <p>Imported. They're in the list below.</p>
+                }
+            </div>
+        }
+    </section>
+}
+
+<datalist id="hs-shops">
+    @foreach (var shop in _setup.Shops)
+    {
+        <option value="@shop.Name"></option>
+    }
+</datalist>
+<datalist id="hs-items">
+    @foreach (var item in _setup.Items)
+    {
+        <option value="@item.Name"></option>
+    }
+</datalist>
+<datalist id="hs-primaries">
+    @foreach (var primary in Primaries)
+    {
+        <option value="@primary.Name"></option>
+    }
+</datalist>
+
+<section class="box spend-form" @ref="_formRef">
+    <div class="box-head">
+        <h2>@(_editingId == null ? "Add a purchase" : "Edit purchase")</h2>
+        @if (_editingId != null)
+        {
+            <button class="link" @onclick="ClearForm">Cancel edit</button>
+        }
+    </div>
+
+    <div class="spend-top">
+        <label class="field">
+            Date
+            <input type="date" @bind="_date" />
+        </label>
+        <label class="field">
+            Shop
+            <input id="hs-spend-shop" list="hs-shops" placeholder="Checkers" autocomplete="off" @bind="_shop" />
+        </label>
+    </div>
+
+    <div class="spend-lines">
+        <div class="line-head muted small">
+            <span>Item</span><span>Category</span><span>Qty</span><span>Price (R)</span><span>Promo</span><span class="num">Total</span><span></span>
+        </div>
+        @for (var i = 0; i < _lines.Count; i++)
+        {
+            var line = _lines[i];
+            var index = i;
+            <div class="line @(line.Promo ? "promo" : "")">
+                <input id="hs-line-item-@index" class="line-item" list="hs-items" placeholder="Item" autocomplete="off" data-nav
+                       @bind="line.ItemName" @bind:after="() => ItemChosen(line)" aria-label="Item" />
+                <select class="line-category" data-nav data-skip-if-set value="@line.CategoryId" @onchange="e => CategoryPicked(line, e)" aria-label="Category">
+                    <option value="">Category…</option>
+                    @foreach (var primary in Primaries)
+                    {
+                        <optgroup label="@primary.Name">
+                            @foreach (var sub in SubsOf(primary.Id))
+                            {
+                                <option value="@sub.Id">@sub.Name</option>
+                            }
+                        </optgroup>
+                    }
+                    <option value="new">+ New category…</option>
+                </select>
+                <input class="line-qty" inputmode="decimal" data-nav @bind="line.Qty" aria-label="Qty" />
+                <input class="line-price" inputmode="decimal" placeholder="0.00" data-nav @bind="line.Price" aria-label="Price each" />
+                <button class="promo-toggle @(line.Promo ? "on" : "")" title="On promotion" aria-pressed="@line.Promo" @onclick="() => line.Promo = !line.Promo">Promo</button>
+                <span class="num line-total">@(LineTotal(line) is { } total ? Money(total) : "")</span>
+                <button class="link line-remove" title="Remove this line" aria-label="Remove this line" @onclick="() => RemoveLine(line)">×</button>
+                @if (line.Hint != null)
+                {
+                    <span class="line-hint muted small">@line.Hint</span>
+                }
+            </div>
+            @if (_newCategoryFor == line)
+            {
+                <div class="new-category">
+                    <input id="hs-new-primary" list="hs-primaries" placeholder="Primary, like Groceries" autocomplete="off" @bind="_newPrimary" />
+                    <input placeholder="Sub-category, like Food" @bind="_newSub" @bind:event="oninput" @onkeydown="NewCategoryKey" />
+                    <button class="btn btn-accent" disabled="@_savingCategory" @onclick="AddCategory">Add</button>
+                    <button class="link" @onclick="CloseNewCategory">Cancel</button>
+                </div>
+            }
+        }
+        <div class="line-actions">
+            <button class="btn" @onclick="AddLine">+ Add line</button>
+            <button class="btn" disabled="@_repeating" title="Copies the lines of your last purchase at this shop (or the last purchase at all)" @onclick="RepeatLast">Repeat last purchase</button>
+        </div>
+        <p class="muted small">Enter moves to the next box; on the last price it starts a new line. Known items fill in their category and last price.</p>
+    </div>
+
+    <label class="field">
+        Note
+        <input placeholder="Optional" @bind="_note" />
+    </label>
+
+    <div class="spend-bar">
+        <div>
+            <div class="spend-total">@Money(FormTotal)</div>
+            <div class="muted small">@FilledLines.Count() items · @FilledLines.Count(l => l.Promo) on promo</div>
+        </div>
+        <button class="btn btn-accent" disabled="@_saving" @onclick="Save">
+            @if (_saving)
+            {
+                <Spinner Small="true" />@("Saving…")
+            }
+            else
+            {
+                @(_editingId == null ? "Save purchase" : "Save changes")
+            }
+        </button>
+    </div>
+</section>
+
+<section class="box">
+    <div class="box-head"><h2>Recent purchases</h2><span class="muted">@_recent.Count shown</span></div>
+    @if (!_loaded)
+    {
+        <p class="loading-line"><Spinner Small="true" /> Loading…</p>
+    }
+    else if (_recent.Count == 0)
+    {
+        <p class="muted">Nothing logged yet. Add a purchase above, or import the sheet.</p>
+    }
+    @foreach (var purchase in _recent)
+    {
+        var open = _openId == purchase.Id;
+        var promoShare = purchase.Lines.Count == 0 ? 0 : purchase.Lines.Count(l => l.OnPromotion) * 100 / purchase.Lines.Count;
+        <button class="row purchase-row @(open ? "open" : "")" @onclick="() => _openId = open ? null : purchase.Id">
+            <span class="muted">@Dates.Friendly(purchase.Date)</span>
+            <span class="row-title">@purchase.ShopName</span>
+            <span class="muted small row-project">@purchase.Lines.Count items · @promoShare% promo</span>
+            <span class="num">@Money(purchase.Total)</span>
+        </button>
+        @if (open)
+        {
+            <div class="purchase-detail">
+                @foreach (var line in purchase.Lines)
+                {
+                    <div class="detail-line">
+                        <span>@line.ItemName @if (line.Qty != 1) { <span class="muted">× @Qty(line.Qty)</span> }</span>
+                        <span class="muted small">@CategoryLabel(line.CategoryId)</span>
+                        <span>@if (line.OnPromotion) { <span class="tag">promo</span> }</span>
+                        <span class="num">@Money(line.Total)</span>
+                    </div>
+                }
+                <div class="detail-foot">
+                    <span class="muted small">
+                        @purchase.Date.ToString("d MMM yyyy", Culture)@(string.IsNullOrEmpty(purchase.LoggedBy) ? "" : $" · logged by {purchase.LoggedBy}")
+                        @if (purchase.Note != null) { <span> · @purchase.Note</span> }
+                    </span>
+                    <span class="panel-actions">
+                        <button class="btn" @onclick="() => Edit(purchase)">Edit</button>
+                        <button class="btn btn-danger" @onclick="() => _confirmDelete = purchase">Delete</button>
+                    </span>
+                </div>
+            </div>
+        }
+    }
+    @if (_recent.Count >= _take)
+    {
+        <button class="link" @onclick="ShowMore">Show more</button>
+    }
+</section>
+
+<Toast />
+
+@if (_confirmDelete != null)
+{
+    <ConfirmDialog Title="Delete this purchase?" Busy="_deleting" OnConfirm="Delete" OnCancel="() => _confirmDelete = null">
+        <p>@_confirmDelete.ShopName on @_confirmDelete.Date.ToString("d MMM yyyy", Culture), @Money(_confirmDelete.Total), will be deleted for everyone. This can't be undone.</p>
+    </ConfirmDialog>
+}
+
+@code {
+    private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
+
+    private class LineForm
+    {
+        public Guid? ItemId { get; set; }
+        public string ItemName { get; set; } = "";
+        public string CategoryId { get; set; } = "";
+        public string Qty { get; set; } = "1";
+        public string Price { get; set; } = "";
+        public bool Promo { get; set; }
+        public string? Hint { get; set; }
+
+        public bool IsBlank => ItemName.Trim().Length == 0 && Price.Trim().Length == 0;
+    }
+
+    private SpendingSetupDto _setup = new([], [], []);
+    private List<PurchaseDto> _recent = [];
+    private bool _loaded;
+    private int _take = 20;
+    private Guid? _openId;
+    private string? _error;
+
+    private Guid? _editingId;
+    private DateOnly _date = Dates.Today;
+    private string _shop = "";
+    private string _note = "";
+    private List<LineForm> _lines = [new()];
+    private bool _saving;
+    private bool _repeating;
+    private int? _focusLine;
+
+    private LineForm? _newCategoryFor;
+    private string _previousCategory = "";
+    private string _newPrimary = "";
+    private string _newSub = "";
+    private bool _savingCategory;
+    private bool _focusNewCategory;
+
+    private PurchaseDto? _confirmDelete;
+    private bool _deleting;
+    private bool _exporting;
+
+    private bool _importOpen;
+    private bool _importBusy;
+    private string? _importCsv;
+    private SpendImportSummary? _preview;
+
+    private ElementReference _formRef;
+    private DotNetObjectReference<SpendingPage>? _ref;
+
+    private IEnumerable<SpendCategoryDto> Primaries => _setup.Categories.Where(c => c.ParentId == null);
+    private IEnumerable<SpendCategoryDto> SubsOf(Guid primaryId) => _setup.Categories.Where(c => c.ParentId == primaryId);
+    private IEnumerable<LineForm> FilledLines => _lines.Where(l => !l.IsBlank);
+    private decimal FormTotal => _lines.Sum(l => LineTotal(l) ?? 0);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Board.Key += OnKey;
+        await Run(async () =>
+        {
+            await LoadSetup();
+            await LoadRecent();
+        });
+        _loaded = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _ref = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("hs.spendKeys", _formRef, _ref);
+        }
+        if (_focusLine is { } line)
+        {
+            _focusLine = null;
+            await JS.InvokeVoidAsync("hs.focus", $"hs-line-item-{line}");
+        }
+        if (_focusNewCategory)
+        {
+            _focusNewCategory = false;
+            await JS.InvokeVoidAsync("hs.focus", "hs-new-primary");
+        }
+    }
+
+    private void OnKey(string key)
+    {
+        if (key != "Escape") return;
+        if (_confirmDelete != null && !_deleting) _confirmDelete = null;
+        else if (_newCategoryFor != null) CloseNewCategory();
+        else return;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadSetup() =>
+        _setup = await Http.GetFromJsonAsync<SpendingSetupDto>("api/spending/setup") ?? new([], [], []);
+
+    private async Task LoadRecent() =>
+        _recent = await Http.GetFromJsonAsync<List<PurchaseDto>>($"api/spending/purchases?take={_take}") ?? [];
+
+    private async Task ShowMore()
+    {
+        _take += 30;
+        await Run(LoadRecent);
+    }
+
+    // A known item fills its category, and its last price when the price box is still empty.
+    private void ItemChosen(LineForm line)
+    {
+        var name = Squash(line.ItemName);
+        var item = _setup.Items.FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
+        line.ItemId = item?.Id;
+        line.Hint = null;
+        if (item == null)
+        {
+            if (name.Length > 0 && line.CategoryId.Length == 0) line.Hint = "New item: pick its category once.";
+            return;
+        }
+        line.ItemName = item.Name;
+        line.CategoryId = item.CategoryId.ToString();
+        if (line.Price.Trim().Length == 0 && item.LastUnitPrice is { } last)
+        {
+            line.Price = last.ToString("0.00", Culture);
+            var shop = _setup.Shops.FirstOrDefault(s => s.Id == item.LastShopId)?.Name;
+            line.Hint = shop == null ? $"Last price {Money(last)}" : $"Last price {Money(last)} at {shop}";
+        }
+    }
+
+    private void CategoryPicked(LineForm line, ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString() ?? "";
+        if (value == "new")
+        {
+            // The select shows "+ New category…" while the small form is open; Cancel puts the old pick back.
+            CloseNewCategory();
+            _previousCategory = line.CategoryId;
+            line.CategoryId = "new";
+            _newCategoryFor = line;
+            _newPrimary = _setup.Categories.FirstOrDefault(c => c.Id.ToString() == _previousCategory) is { ParentId: { } parent }
+                ? _setup.Categories.FirstOrDefault(c => c.Id == parent)?.Name ?? ""
+                : "";
+            _newSub = "";
+            _focusNewCategory = true;
+            return;
+        }
+        if (_newCategoryFor == line) _newCategoryFor = null;
+        line.CategoryId = value;
+        if (line.Hint?.StartsWith("New item") == true && value.Length > 0) line.Hint = null;
+    }
+
+    private void CloseNewCategory()
+    {
+        if (_newCategoryFor is { } open && open.CategoryId == "new") open.CategoryId = _previousCategory;
+        _newCategoryFor = null;
+    }
+
+    private async Task NewCategoryKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await AddCategory();
+    }
+
+    private async Task AddCategory()
+    {
+        var line = _newCategoryFor;
+        var primary = Squash(_newPrimary);
+        var sub = Squash(_newSub);
+        if (line == null) return;
+        if (primary.Length == 0 || sub.Length == 0)
+        {
+            _error = "Give the category a primary (like Groceries) and a sub-category (like Food).";
+            return;
+        }
+        _savingCategory = true;
+        await Run(async () =>
+        {
+            var response = await Http.PostAsJsonAsync("api/spending/categories", new CreateSpendCategoryRequest(sub, primary));
+            await BoardState.EnsureOk(response);
+            _setup = await response.Content.ReadFromJsonAsync<SpendingSetupDto>() ?? _setup;
+            var parent = Primaries.FirstOrDefault(c => string.Equals(c.Name, primary, StringComparison.OrdinalIgnoreCase));
+            var created = parent == null ? null : SubsOf(parent.Id).FirstOrDefault(c => string.Equals(c.Name, sub, StringComparison.OrdinalIgnoreCase));
+            line.CategoryId = created?.Id.ToString() ?? _previousCategory;
+            if (line.Hint?.StartsWith("New item") == true) line.Hint = null;
+            _newCategoryFor = null;
+        });
+        _savingCategory = false;
+    }
+
+    private void AddLine()
+    {
+        _lines.Add(new LineForm());
+        _focusLine = _lines.Count - 1;
+    }
+
+    // Enter on the last box of the form (see hs.spendKeys).
+    [JSInvokable]
+    public Task AddLineFromKey()
+    {
+        // An empty last line already waits: just go back to it.
+        if (_lines.Count > 0 && _lines[^1].IsBlank) _focusLine = _lines.Count - 1;
+        else AddLine();
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    private void RemoveLine(LineForm line)
+    {
+        _lines.Remove(line);
+        if (_newCategoryFor == line) _newCategoryFor = null;
+        if (_lines.Count == 0) _lines.Add(new LineForm());
+    }
+
+    private async Task RepeatLast()
+    {
+        _repeating = true;
+        await Run(async () =>
+        {
+            var response = await Http.GetAsync($"api/spending/purchases/last?shop={Uri.EscapeDataString(Squash(_shop))}");
+            await BoardState.EnsureOk(response);
+            if (response.StatusCode == System.Net.HttpStatusCode.NoContent)
+            {
+                Board.Notify("No earlier purchase to repeat");
+                return;
+            }
+            var last = await response.Content.ReadFromJsonAsync<PurchaseDto>();
+            if (last == null) return;
+            if (Squash(_shop).Length == 0) _shop = last.ShopName;
+            var copied = last.Lines.Select(l => new LineForm
+            {
+                ItemId = l.ItemId,
+                ItemName = l.ItemName,
+                CategoryId = l.CategoryId.ToString(),
+                Qty = Qty(l.Qty),
+                Price = l.UnitPrice.ToString("0.00", Culture),
+                Promo = l.OnPromotion
+            });
+            _lines.RemoveAll(l => l.IsBlank);
+            _lines.AddRange(copied);
+            Board.Notify($"Copied {last.Lines.Count} items from {last.ShopName}, {Dates.Friendly(last.Date)}");
+        });
+        _repeating = false;
+    }
+
+    private async Task Save()
+    {
+        var shop = Squash(_shop);
+        var filled = FilledLines.ToList();
+        if (shop.Length == 0) { _error = "Which shop was it?"; return; }
+        if (filled.Count == 0) { _error = "Add at least one item."; return; }
+
+        var lines = new List<SavePurchaseLine>();
+        foreach (var (line, n) in filled.Select((l, i) => (l, i + 1)))
+        {
+            var name = Squash(line.ItemName);
+            if (name.Length == 0) { _error = $"Line {n} has a price but no item."; return; }
+            if (!TryNumber(line.Qty, out var qty) || qty <= 0) { _error = $"Line {n}: qty must be a number above 0."; return; }
+            if (!TryNumber(line.Price.Length == 0 ? "0" : line.Price, out var price) || price < 0) { _error = $"Line {n}: price must be a number, like 24.99."; return; }
+            var known = line.ItemId is { } id && _setup.Items.Any(i => i.Id == id && string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
+            Guid? category = Guid.TryParse(line.CategoryId, out var c) ? c : null;
+            if (!known && category == null && !_setup.Items.Any(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                _error = $"Line {n}: “{name}” is new, so pick a category for it.";
+                return;
+            }
+            lines.Add(new SavePurchaseLine(known ? line.ItemId : null, name, category, qty, price, line.Promo));
+        }
+
+        var request = new SavePurchaseRequest(_date, shop, string.IsNullOrWhiteSpace(_note) ? null : _note.Trim(), lines);
+        var editing = _editingId;
+        _saving = true;
+        var ok = await Run(async () =>
+        {
+            var response = editing == null
+                ? await Http.PostAsJsonAsync("api/spending/purchases", request)
+                : await Http.PutAsJsonAsync($"api/spending/purchases/{editing}", request);
+            await BoardState.EnsureOk(response);
+            var saved = await response.Content.ReadFromJsonAsync<PurchaseDto>();
+            if (saved != null) Board.Notify($"Saved {saved.ShopName}, {Money(saved.Total)}");
+            await LoadSetup();
+            await LoadRecent();
+        });
+        _saving = false;
+        if (ok)
+        {
+            _error = null;
+            ClearForm();
+        }
+    }
+
+    private void Edit(PurchaseDto purchase)
+    {
+        _editingId = purchase.Id;
+        _date = purchase.Date;
+        _shop = purchase.ShopName;
+        _note = purchase.Note ?? "";
+        _newCategoryFor = null;
+        _lines = purchase.Lines.Select(l => new LineForm
+        {
+            ItemId = l.ItemId,
+            ItemName = l.ItemName,
+            CategoryId = l.CategoryId.ToString(),
+            Qty = Qty(l.Qty),
+            Price = l.UnitPrice.ToString("0.00##", Culture),
+            Promo = l.OnPromotion
+        }).ToList();
+        _ = JS.InvokeVoidAsync("hs.focus", "hs-spend-shop");
+    }
+
+    private void ClearForm()
+    {
+        _editingId = null;
+        _date = Dates.Today;
+        _shop = "";
+        _note = "";
+        _lines = [new LineForm()];
+        _newCategoryFor = null;
+    }
+
+    private async Task Delete()
+    {
+        var purchase = _confirmDelete;
+        if (purchase == null) return;
+        _deleting = true;
+        await Run(async () =>
+        {
+            var response = await Http.DeleteAsync($"api/spending/purchases/{purchase.Id}");
+            await BoardState.EnsureOk(response);
+            _recent.RemoveAll(p => p.Id == purchase.Id);
+            if (_editingId == purchase.Id) ClearForm();
+            Board.Notify("Purchase deleted");
+            await LoadSetup();
+        });
+        _deleting = false;
+        _confirmDelete = null;
+    }
+
+    private async Task Export()
+    {
+        _exporting = true;
+        await Run(async () =>
+        {
+            var response = await Http.GetAsync("api/spending/export");
+            await BoardState.EnsureOk(response);
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            await JS.InvokeVoidAsync("hs.download", $"spending-{Dates.Today:yyyy-MM-dd}.csv", Convert.ToBase64String(bytes), "text/csv");
+        });
+        _exporting = false;
+    }
+
+    private void ToggleImport()
+    {
+        _importOpen = !_importOpen;
+        _preview = null;
+        _importCsv = null;
+    }
+
+    private async Task PickImport(InputFileChangeEventArgs e)
+    {
+        _preview = null;
+        _importBusy = true;
+        try
+        {
+            using var reader = new StreamReader(e.File.OpenReadStream(maxAllowedSize: 2 * 1024 * 1024));
+            _importCsv = await reader.ReadToEndAsync();
+        }
+        catch (IOException)
+        {
+            _error = "That file is too big for the import (2 MB at most).";
+            _importBusy = false;
+            return;
+        }
+        await SendImport(dryRun: true);
+        _importBusy = false;
+    }
+
+    private async Task RunImport()
+    {
+        _importBusy = true;
+        await SendImport(dryRun: false);
+        _importBusy = false;
+        if (_preview is { DryRun: false })
+        {
+            await Run(async () =>
+            {
+                await LoadSetup();
+                await LoadRecent();
+            });
+            Board.Notify($"Imported {_preview.Purchases} purchases");
+        }
+    }
+
+    private async Task SendImport(bool dryRun)
+    {
+        if (_importCsv == null) return;
+        await Run(async () =>
+        {
+            var content = new StringContent(_importCsv, System.Text.Encoding.UTF8, "text/csv");
+            var response = await Http.PostAsync($"api/spending/import?dryRun={dryRun.ToString().ToLowerInvariant()}", content);
+            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                _error = (await response.Content.ReadAsStringAsync()).Trim().Trim('"');
+                _preview = null;
+                return;
+            }
+            await BoardState.EnsureOk(response);
+            _preview = await response.Content.ReadFromJsonAsync<SpendImportSummary>();
+        });
+    }
+
+    private string CategoryLabel(Guid subId)
+    {
+        var sub = _setup.Categories.FirstOrDefault(c => c.Id == subId);
+        if (sub == null) return "";
+        var parent = _setup.Categories.FirstOrDefault(c => c.Id == sub.ParentId);
+        return parent == null ? sub.Name : $"{parent.Name} › {sub.Name}";
+    }
+
+    private static decimal? LineTotal(LineForm line) =>
+        TryNumber(line.Qty, out var qty) && TryNumber(line.Price, out var price) ? SpendMath.LineTotal(qty, price) : null;
+
+    // Accepts "24.99" and "24,99", since a phone keyboard may give either.
+    private static bool TryNumber(string text, out decimal value) =>
+        decimal.TryParse(text.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign, Culture, out value);
+
+    private static string Squash(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private static string Money(decimal value) => "R" + value.ToString("#,0.00", Culture);
+
+    private static string Qty(decimal value) => value.ToString("0.###", Culture);
+
+    private async Task<bool> Run(Func<Task> action)
+    {
+        try
+        {
+            await action();
+            return true;
+        }
+        catch (HttpRequestException ex)
+        {
+            _error = BoardState.ErrorText(ex);
+            return false;
+        }
+    }
+
+    public void Dispose()
+    {
+        Board.Key -= OnKey;
+        _ref?.Dispose();
+    }
+}
