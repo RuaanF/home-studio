@@ -1,0 +1,242 @@
+@page "/spending/month"
+@using System.Globalization
+@using HomeStudio.Shared.Spending
+@inject HttpClient Http
+@inject NavigationManager Nav
+
+<PageTitle>@MonthName · Spending · HomeStudio</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>Spending</h1>
+        <p class="muted">Shared with the family</p>
+    </div>
+    <nav class="seg spend-tabs" aria-label="Spending views">
+        <a href="spending">Log</a>
+        <a class="on" href="spending/month" aria-current="page">Month</a>
+    </nav>
+</header>
+
+<div class="month-nav">
+    <button class="btn" disabled="@(!CanGoBack)" @onclick="() => Go(-1)" aria-label="Previous month">‹</button>
+    <h2>@MonthName</h2>
+    <button class="btn" disabled="@(!CanGoForward)" @onclick="() => Go(1)" aria-label="Next month">›</button>
+    @if (!IsThisMonth)
+    {
+        <button class="link" @onclick="GoToThisMonth">This month</button>
+    }
+</div>
+
+@if (_error != null)
+{
+    <div class="error-bar">@_error <button class="link" @onclick="Load">Try again</button></div>
+}
+
+@if (_data == null)
+{
+    @if (_error == null)
+    {
+        <p class="muted loading-line"><Spinner /> Adding up @MonthName…</p>
+    }
+}
+else if (_data.Lines == 0)
+{
+    <section class="box">
+        <p>Nothing logged for @MonthName.</p>
+        <p class="muted"><a href="spending">Log a purchase</a> and it shows up here.</p>
+    </section>
+}
+else
+{
+    <section class="month-tiles">
+        <div class="tile">
+            <span class="tile-name">Spent</span>
+            <span class="tile-count">@Money(_data.Total)</span>
+            <span class="tile-meta">
+                @_data.Purchases purchases, @_data.Lines items
+                @if (_data.PreviousTotal is { } previous)
+                {
+                    <br /><span class="@(_data.Total > previous ? "up" : "down")">@Change(_data.Total, previous) vs @PreviousName</span>
+                }
+            </span>
+        </div>
+        <div class="tile">
+            <span class="tile-name">On promo, by items</span>
+            <span class="tile-count">@Percent(_data.PromoItemsPercent)</span>
+            <span class="tile-meta">@_data.PromoLines of @_data.Lines items</span>
+            <div class="bar"><span style="width: @Width(_data.PromoItemsPercent)"></span></div>
+        </div>
+        <div class="tile">
+            <span class="tile-name">On promo, by money</span>
+            <span class="tile-count">@Percent(_data.PromoMoneyPercent)</span>
+            <span class="tile-meta">@Money(_data.PromoTotal) of @Money(_data.Total)</span>
+            <div class="bar"><span style="width: @Width(_data.PromoMoneyPercent)"></span></div>
+        </div>
+    </section>
+
+    <div class="month-grid">
+        <section class="box">
+            <div class="box-head"><h2>By category</h2><span class="muted">Promo % is by money</span></div>
+            @foreach (var primary in _data.Categories)
+            {
+                var open = _open.Contains(primary.Id);
+                <button class="cat-row" aria-expanded="@(open ? "true" : "false")" @onclick="() => Toggle(primary.Id)">
+                    <span class="cat-name">@(open ? "▾" : "▸") @primary.Name</span>
+                    <span class="num">@Money(primary.Total)</span>
+                    <span class="num muted promo-pct">@Percent(primary.PromoMoneyPercent)</span>
+                    <span class="cat-bar"><span style="width: @Width(Share(primary.Total))"></span></span>
+                </button>
+                @if (open)
+                {
+                    @foreach (var sub in primary.Subs)
+                    {
+                        <div class="cat-row sub">
+                            <span class="cat-name">@sub.Name</span>
+                            <span class="num">@Money(sub.Total)</span>
+                            <span class="num muted promo-pct">@Percent(sub.PromoMoneyPercent)</span>
+                            <span class="muted small sub-meta">@sub.Lines items, @sub.PromoLines on promo</span>
+                        </div>
+                    }
+                }
+            }
+        </section>
+
+        <div class="month-side">
+            <section class="box">
+                <div class="box-head"><h2>By week</h2><span class="muted">Mon to Sun</span></div>
+                @foreach (var week in _data.Weeks)
+                {
+                    <div class="week-row">
+                        <span>@Range(week.From, week.To)</span>
+                        <span class="num">@(week.Total == 0 ? "–" : Money(week.Total))</span>
+                        <span class="cat-bar"><span style="width: @Width(WeekShare(week.Total))"></span></span>
+                    </div>
+                }
+            </section>
+
+            <section class="box">
+                <div class="box-head"><h2>Shops</h2></div>
+                @foreach (var shop in _data.Shops)
+                {
+                    <div class="list-row">
+                        <span>@shop.Name <span class="muted small">× @shop.Purchases</span></span>
+                        <span class="num">@Money(shop.Total)</span>
+                    </div>
+                }
+            </section>
+
+            <section class="box">
+                <div class="box-head"><h2>Top items</h2><span class="muted">By money</span></div>
+                @foreach (var item in _data.TopItems)
+                {
+                    <div class="list-row">
+                        <span>
+                            @item.Name <span class="muted small">qty @Qty(item.Qty)</span>
+                            @if (item.PromoLines > 0)
+                            {
+                                <span class="promo-tag">@(item.PromoLines == item.Lines ? "promo" : $"promo {item.PromoLines}/{item.Lines}")</span>
+                            }
+                        </span>
+                        <span class="num">@Money(item.Total)</span>
+                    </div>
+                }
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
+
+    [SupplyParameterFromQuery(Name = "y")] public int? Year { get; set; }
+    [SupplyParameterFromQuery(Name = "m")] public int? MonthNumber { get; set; }
+
+    private DateOnly _month = FirstOf(Dates.Today);
+    private SpendMonthDto? _data;
+    private string? _error;
+    private readonly HashSet<Guid> _open = [];
+
+    private string MonthName => _month.ToString("MMMM yyyy", Culture);
+    private string PreviousName => _month.AddMonths(-1).ToString("MMMM", Culture);
+    private bool IsThisMonth => _month == FirstOf(Dates.Today);
+
+    // Back as far as the oldest purchase; forward to this month, or the newest purchase if it's later.
+    private bool CanGoBack => _data?.FirstDate is { } first ? _month > FirstOf(first) : false;
+    private bool CanGoForward
+    {
+        get
+        {
+            var latest = FirstOf(Dates.Today);
+            if (_data?.LastDate is { } last && FirstOf(last) > latest) latest = FirstOf(last);
+            return _month < latest;
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var month = Year is >= 2000 and <= 2100 && MonthNumber is >= 1 and <= 12
+            ? new DateOnly(Year.Value, MonthNumber.Value, 1)
+            : FirstOf(Dates.Today);
+        if (_data != null && month == _month) return;
+        _month = month;
+        _open.Clear();
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        _error = null;
+        _data = null;
+        try
+        {
+            _data = await Http.GetFromJsonAsync<SpendMonthDto>($"api/spending/month?year={_month.Year}&month={_month.Month}");
+            // The biggest category starts open, so the sub-categories are one glance away.
+            if (_data?.Categories.FirstOrDefault() is { } top) _open.Add(top.Id);
+        }
+        catch (HttpRequestException ex)
+        {
+            _error = BoardState.ErrorText(ex);
+        }
+    }
+
+    private void Go(int months)
+    {
+        var target = _month.AddMonths(months);
+        Nav.NavigateTo($"spending/month?y={target.Year}&m={target.Month}");
+    }
+
+    private void GoToThisMonth() => Nav.NavigateTo("spending/month");
+
+    private void Toggle(Guid id)
+    {
+        if (!_open.Remove(id)) _open.Add(id);
+    }
+
+    private decimal Share(decimal value) => SpendMath.Percent(value, _data?.Total ?? 0);
+
+    private decimal WeekShare(decimal value)
+    {
+        var max = _data?.Weeks.Max(w => w.Total) ?? 0;
+        return SpendMath.Percent(value, max);
+    }
+
+    private static DateOnly FirstOf(DateOnly date) => new(date.Year, date.Month, 1);
+
+    private static string Range(DateOnly from, DateOnly to) =>
+        from == to ? from.ToString("d MMM", Culture) : $"{from.ToString("d", Culture)}–{to.ToString("d MMM", Culture)}";
+
+    private static string Change(decimal now, decimal before)
+    {
+        var diff = now - before;
+        var sign = diff > 0 ? "+" : diff < 0 ? "−" : "";
+        return sign + Money(Math.Abs(diff));
+    }
+
+    private static string Width(decimal percent) => Math.Clamp(percent, 0, 100).ToString("0.#", Culture) + "%";
+
+    private static string Percent(decimal value) => value.ToString("0.#", Culture) + "%";
+
+    private static string Money(decimal value) => "R" + value.ToString("#,0.00", Culture);
+
+    private static string Qty(decimal value) => value.ToString("0.###", Culture);
+}

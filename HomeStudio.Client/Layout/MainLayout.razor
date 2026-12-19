@@ -152,7 +152,7 @@ else
     private async Task SwitchTo(Space space)
     {
         await Board.SetSpaceAsync(space);
-        if ((space == Space.Personal && CurrentPath == "overview") || (space == Space.Work && CurrentPath == "spending"))
+        if ((space == Space.Personal && CurrentPath == "overview") || (space == Space.Work && CurrentPath.StartsWith("spending")))
         {
             Nav.NavigateTo("");
         }

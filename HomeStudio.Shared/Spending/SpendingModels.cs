@@ -67,6 +67,47 @@ public static class SpendMath
     /// <summary>Qty × unit price, to the cent. A purchase's total is the sum of these, so nothing is stored that could drift.</summary>
     public static decimal LineTotal(decimal qty, decimal unitPrice) => Math.Round(qty * unitPrice, 2, MidpointRounding.AwayFromZero);
 
+    /// <summary>part as a share of whole, 0 to 100 with one decimal; 0 when whole is 0.</summary>
+    public static decimal Percent(decimal part, decimal whole) => whole == 0 ? 0 : Math.Round(part * 100 / whole, 1, MidpointRounding.AwayFromZero);
+
     public const int MaxLines = 200;
     public const int NameMax = 120;
 }
+
+/// <summary>
+/// One month of spending, worked out from the purchase lines. "Items" means purchase lines, so
+/// 3 x milk on one line counts once. Promo shares are given both ways: by items and by money.
+/// </summary>
+public record SpendMonthDto(
+    int Year,
+    int Month,
+    decimal Total,
+    int Purchases,
+    int Lines,
+    int PromoLines,
+    decimal PromoTotal,
+    decimal? PreviousTotal,
+    DateOnly? FirstDate,
+    DateOnly? LastDate,
+    List<SpendMonthCategory> Categories,
+    List<SpendMonthWeek> Weeks,
+    List<SpendMonthShop> Shops,
+    List<SpendMonthItem> TopItems)
+{
+    public decimal PromoItemsPercent => SpendMath.Percent(PromoLines, Lines);
+    public decimal PromoMoneyPercent => SpendMath.Percent(PromoTotal, Total);
+}
+
+/// <summary>A primary category with its sub-categories in Subs, or a sub-category with Subs empty.</summary>
+public record SpendMonthCategory(Guid Id, string Name, decimal Total, int Lines, int PromoLines, decimal PromoTotal, List<SpendMonthCategory> Subs)
+{
+    public decimal PromoItemsPercent => SpendMath.Percent(PromoLines, Lines);
+    public decimal PromoMoneyPercent => SpendMath.Percent(PromoTotal, Total);
+}
+
+/// <summary>A Monday-to-Sunday week, cut to the days that fall inside the month.</summary>
+public record SpendMonthWeek(DateOnly From, DateOnly To, decimal Total, decimal PromoTotal);
+
+public record SpendMonthShop(string Name, decimal Total, int Purchases);
+
+public record SpendMonthItem(string Name, decimal Qty, decimal Total, int PromoLines, int Lines);
