@@ -378,6 +378,10 @@ h2 { font-size: 16px; font-weight: 600; margin: 0; }
 .seg { margin-left: auto; display: inline-flex; padding: 2px; border-radius: 6px; background: var(--bg); }
 .seg button { border: 0; background: none; padding: 4px 10px; border-radius: 4px; color: var(--text-muted); font-size: 12px; }
 .seg button.on { background: var(--surface-2); color: var(--text); }
+/* Log and Month on the Spending pages */
+.spend-tabs { margin-left: 0; align-self: center; }
+.spend-tabs a { padding: 4px 12px; border-radius: 4px; color: var(--text-muted); font-size: 13px; text-decoration: none; }
+.spend-tabs a.on { background: var(--surface-2); color: var(--text); }
 .wiki-body { min-height: 50vh; padding: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); line-height: 1.6; resize: vertical; font-family: ui-monospace, "Cascadia Code", Menlo, monospace; font-size: 13px; }
 .wiki-edit-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .wiki-edit-foot label { display: flex; align-items: center; gap: 8px; }
