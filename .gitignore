@@ -23,3 +23,5 @@ Thumbs.db
 *firebase-adminsdk*.json
 # Local-only settings (DB password, allowed emails)
 HomeStudio.Api/appsettings.Development.json
+# Service account keys downloaded from Google Cloud
+homestudio-9116e-*.json
