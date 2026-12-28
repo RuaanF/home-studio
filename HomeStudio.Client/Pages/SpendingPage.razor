@@ -13,6 +13,10 @@
         <h1>Spending</h1>
         <p class="muted">Shared with the family · @_setup.Items.Count items · @_setup.Shops.Count shops</p>
     </div>
+    <nav class="seg spend-tabs" aria-label="Spending views">
+        <a class="on" href="spending" aria-current="page">Log</a>
+        <a href="spending/month">Month</a>
+    </nav>
     <div class="head-actions">
         <button class="btn" disabled="@_exporting" @onclick="Export">@(_exporting ? "Exporting…" : "Export CSV")</button>
         <button class="btn" @onclick="ToggleImport">Import from sheet</button>
