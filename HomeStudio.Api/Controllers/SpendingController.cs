@@ -30,6 +30,60 @@ public class SpendingController(AppDbContext db, ILogger<SpendingController> log
         return await SetupDto();
     }
 
+    /// <summary>One month's spending: totals, promo share, categories, weeks, shops and top items.</summary>
+    [HttpGet("month")]
+    public async Task<ActionResult<SpendMonthDto>> Month([FromQuery] int year, [FromQuery] int month)
+    {
+        if (await User.GetUserIdAsync(db) == null) return Forbid();
+        if (year is < 2000 or > 2100 || month is < 1 or > 12) return BadRequest("Pick a month between 2000 and 2100.");
+
+        var start = new DateOnly(year, month, 1);
+        var end = start.AddMonths(1);
+        var previousStart = start.AddMonths(-1);
+
+        var categories = await db.SpendCategories.ToDictionaryAsync(c => c.Id);
+        var lines = await (
+                from l in db.PurchaseLines
+                join p in db.Purchases on l.PurchaseId equals p.Id
+                where p.Date >= start && p.Date < end
+                select new
+                {
+                    l.PurchaseId,
+                    p.Date,
+                    Shop = p.Shop!.Name,
+                    Item = l.Item!.Name,
+                    l.Item.CategoryId,
+                    l.Qty,
+                    l.UnitPrice,
+                    l.OnPromotion
+                })
+            .ToListAsync();
+
+        var rows = lines.Select(l =>
+        {
+            var sub = categories.GetValueOrDefault(l.CategoryId);
+            var primary = sub?.ParentId is { } parentId ? categories.GetValueOrDefault(parentId) : sub;
+            return new MonthSummary.Row(
+                l.PurchaseId, l.Date, l.Shop, l.Item,
+                sub?.Id ?? Guid.Empty, sub?.Name ?? "Uncategorised",
+                primary?.Id ?? Guid.Empty, primary?.Name ?? "Uncategorised",
+                l.Qty, l.UnitPrice, l.OnPromotion);
+        }).ToList();
+
+        var previous = await (
+                from l in db.PurchaseLines
+                join p in db.Purchases on l.PurchaseId equals p.Id
+                where p.Date >= previousStart && p.Date < start
+                select new { l.Qty, l.UnitPrice })
+            .ToListAsync();
+        decimal? previousTotal = previous.Count == 0 ? null : previous.Sum(l => SpendMath.LineTotal(l.Qty, l.UnitPrice));
+
+        var firstDate = await db.Purchases.OrderBy(p => p.Date).Select(p => (DateOnly?)p.Date).FirstOrDefaultAsync();
+        var lastDate = await db.Purchases.OrderByDescending(p => p.Date).Select(p => (DateOnly?)p.Date).FirstOrDefaultAsync();
+
+        return MonthSummary.Build(year, month, rows, previousTotal, firstDate, lastDate);
+    }
+
     [HttpPost("categories")]
     public async Task<ActionResult<SpendingSetupDto>> CreateCategory(CreateSpendCategoryRequest request)
     {
